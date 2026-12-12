@@ -137,3 +137,13 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// The Debian installer leaves this entry behind.
+func TestInstallerDisc(t *testing.T) {
+	const l = "#deb cdrom:[Debian GNU/Linux 13.4.0 _Trixie_ - Official amd64 NETINST]/ trixie contrib main\n"
+	f := Parse("a.list", l)
+	if len(f.Entries) != 1 || f.Entries[0].URIs[0] != "cdrom:[Debian GNU/Linux 13.4.0 _Trixie_ - Official amd64 NETINST]/" ||
+		!slices.Equal(f.Entries[0].Suites, []string{"trixie"}) || len(f.Entries[0].Components) != 2 || f.Entries[0].Enabled {
+		t.Errorf("%+v", f.Entries)
+	}
+}

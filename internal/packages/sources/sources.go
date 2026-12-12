@@ -108,7 +108,7 @@ func (f *File) scan() {
 	}
 }
 
-var lineRE = regexp.MustCompile(`^(\s*#+\s*)?\s*(deb|deb-src)\s+(?:\[([^\]]*)\]\s*)?(\S+)\s+(\S+)([^#]*)(#.*)?$`)
+var lineRE = regexp.MustCompile(`^(\s*#+\s*)?\s*(deb|deb-src)\s+(?:\[([^\]]*)\]\s*)?(cdrom:\[[^\]]*\]\S*|\S+)\s+(\S+)([^#]*)(#.*)?$`)
 
 // parseLine reads the one-line format. A commented-out entry is disabled, as
 // long as it still looks like one; prose that starts with "deb" does not.
