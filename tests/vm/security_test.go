@@ -24,6 +24,12 @@ func (m *machine) keep() {
 	m.want(operation.TrialKeep, operation.TrialParams{ID: m.pending()}, operation.Done)
 }
 
+func (m *machine) allowPasswords() {
+	m.t.Helper()
+	// The images allow only keys; an ordinary installation allows passwords.
+	m.sh("root", `grep -rl ^PasswordAuthentication /etc/ssh | xargs -r sed -i 's/^PasswordAuthentication .*/PasswordAuthentication yes/'; systemctl try-reload-or-restart ssh; sleep 1`)
+}
+
 func sshPolicies(t *testing.T, m *machine) {
 	set := func(kv ...string) sshd.Params {
 		p := sshd.Params{Set: map[string]string{}}
@@ -46,8 +52,7 @@ func sshPolicies(t *testing.T, m *machine) {
 			t.Errorf("server offers %s: want %v: %s", method, want, out)
 		}
 	}
-	// The images allow only keys; an ordinary installation allows passwords.
-	m.sh("root", `grep -rl ^PasswordAuthentication /etc/ssh | xargs -r sed -i 's/^PasswordAuthentication .*/PasswordAuthentication yes/'; systemctl try-reload-or-restart ssh; sleep 1`)
+	m.allowPasswords()
 	offers("password", true)
 
 	// Without a recorded login with a key, passwords stay. Root's key must not
@@ -270,4 +275,156 @@ for i in $(seq 90); do [ -e /run/cron-ran ] && break; sleep 1; done; rm /etc/cro
 	m.sh("root", "echo 'root:"+password+"' | chpasswd")
 	m.want(sshd.ChangeID, sshd.Params{Reset: true}, operation.Done)
 	m.keep()
+}
+
+// dialog opens a module of the security menu.
+func (m *machine) dialog(module string) *terminal {
+	x := m.interactive("alice", "xterm", "dast --text")
+	x.answer("Choice: ", menu("Security & SSH"))
+	x.answer("Choice: ", fmt.Sprint(security(module)))
+	return x
+}
+
+func deployKeys(t *testing.T, m *machine) {
+	m.allowPasswords()
+	m.sh("root", "rm -rf /home/alice/.config/dast /home/alice/.ssh/id_* /home/alice/.ssh/known_hosts*; cp -p /home/bob/.ssh/authorized_keys /root/bob-keys")
+	const pass = "a long passphrase"
+	x := m.dialog("SSH Keys")
+	for _, k := range []struct{ name, pass string }{{"id_ed25519", pass}, {"id_plain", ""}} {
+		x.answer("Choice: ", "1")
+		x.answer("File name", k.name)
+		x.answer("Directory", "")
+		x.answer("Comment", "made by dast")
+		x.answer("Passphrase (not shown): ", k.pass)
+		x.answer("Repeat passphrase (not shown): ", k.pass)
+		x.page("Type yes to continue")
+		x.send("yes\r")
+		x.expect("created and read back")
+		x.answer("Press Enter to go back: ", "")
+	}
+	x.stop()
+	if p := m.sh("root", "cd /home/alice/.ssh; stat -c '%a %U' id_ed25519 id_plain id_plain.pub"); p != "600 alice\n600 alice\n644 alice\n" {
+		t.Errorf("%q", p)
+	}
+	if out, _ := m.try("alice", "ssh-keygen -y -P '' -f .ssh/id_ed25519"); !strings.Contains(out, "passphrase") {
+		t.Errorf("the key is not protected: %s", out)
+	}
+
+	print := func() string {
+		return strings.Fields(m.sh("root", "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"))[1]
+	}
+	deploy := func(key string) *terminal {
+		x := m.dialog("Servers")
+		x.answer("Choice: ", "1")
+		x.answer("User and server", "bob@127.0.0.1")
+		x.answer("SSH port", "")
+		x.expect("Which key shall open bob@127.0.0.1?")
+		x.answer("Choice: ", key)
+		return x
+	}
+	known := func() string { return m.sh("root", "cat /home/alice/.ssh/known_hosts 2>/dev/null || true") }
+
+	// First contact: shown, and nothing happens without a yes.
+	x = deploy("1")
+	x.page("First contact with this server")
+	x.page("Type yes to continue")
+	x.send("\r")
+	x.expect("Servers")
+	x.stop()
+	if known() != "" {
+		t.Error("the server was trusted without an answer")
+	}
+	x = deploy("1")
+	x.page("First contact with this server")
+	x.page("Type yes to continue")
+	x.mu.Lock()
+	all := x.buf.String()
+	x.mu.Unlock()
+	if strings.Contains(all, "ssh-ed25519") && !strings.Contains(all, print()) {
+		t.Errorf("the fingerprint is not the one of the server: %s", all)
+	}
+	x.send("yes\r")
+	x.expect("How do you log in to bob@127.0.0.1?")
+	x.answer("Choice: ", "1")
+	x.answer("Password (not shown): ", password)
+	x.page("Install the key now?")
+	x.send("yes\r")
+	x.answer("Passphrase (not shown): ", pass)
+	x.page("a new connection with only this key works")
+	x.answer("Press Enter to go back: ", "")
+	x.expect("Remember this server?")
+	x.answer("Choice: ", "1")
+	x.expect("last 20")
+	x.stop()
+	if got, want := m.sh("root", "cat /home/bob/.ssh/authorized_keys"), m.sh("root", "cat /root/bob-keys /home/alice/.ssh/id_ed25519.pub"); got != want {
+		t.Errorf("authorized_keys is %q, want %q", got, want)
+	}
+	if p := m.sh("root", "stat -c '%a %U' /home/bob/.ssh /home/bob/.ssh/authorized_keys"); p != "700 bob\n600 bob\n" {
+		t.Errorf("%q", p)
+	}
+	if out := m.sh("root", "grep -rlE --exclude=authorized_keys '"+password+"|"+pass+"' /home/alice /var/log/dast 2>/dev/null || true"); out != "" {
+		t.Errorf("a secret was stored in %s", out)
+	}
+	// OpenSSH's own client accepts what DAST wrote: the record and the keys.
+	m.sh("root", "cat /home/alice/.ssh/id_plain.pub >> /home/bob/.ssh/authorized_keys")
+	if out := m.sh("alice", "ssh -i .ssh/id_plain -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes bob@127.0.0.1 id -un"); out != "bob\n" {
+		t.Errorf("%q", out)
+	}
+
+	// Again with the key itself: nothing is added.
+	before := m.sh("root", "cat /home/bob/.ssh/authorized_keys")
+	x = deploy("2")
+	x.expect("How do you log in")
+	x.answer("Choice: ", "3") // the key without passphrase
+	x.page("Install the key now?")
+	x.send("yes\r")
+	x.page("was there already, nothing was added")
+	x.page("a new connection with only this key works")
+	x.stop()
+	if got := m.sh("root", "cat /home/bob/.ssh/authorized_keys"); got != before {
+		t.Errorf("%q, want %q", got, before)
+	}
+
+	// Remove the other key on the server; the one in use is refused.
+	x = m.dialog("Servers")
+	x.answer("Choice: ", "3")
+	x.expect("Keys on the server")
+	x.answer("Choice: ", "4")
+	x.expect("How do you log in")
+	x.answer("Choice: ", "3")
+	for _, c := range []struct{ n, want string }{{"3", "this connection uses that key"}, {"2", "Keys on"}} {
+		x.expect("in use now")
+		x.answer("Choice: ", c.n)
+		x.page("Remove now?")
+		x.send("yes\r")
+		x.expect(c.want)
+		if c.n == "3" {
+			x.answer("Press Enter to go back: ", "")
+		}
+	}
+	x.stop()
+	if got := m.sh("root", "cat /home/bob/.ssh/authorized_keys"); got != m.sh("root", "cat /root/bob-keys /home/alice/.ssh/id_plain.pub") {
+		t.Errorf("after the removal: %q", got)
+	}
+
+	// Another identity: warned, refused by default, replaced only on purpose.
+	old, trusted := print(), known()
+	m.sh("root", "mkdir /root/hostkeys; mv /etc/ssh/ssh_host_* /root/hostkeys/; ssh-keygen -A >/dev/null; systemctl restart ssh; sleep 1")
+	x = deploy("1")
+	x.page("WARNING: the identity of this server has changed")
+	x.page(old)
+	x.page("Anything else cancels")
+	x.send("yes\r")
+	x.expect("Servers")
+	x.stop()
+	if known() != trusted {
+		t.Error("the new identity was accepted")
+	}
+	x = deploy("1")
+	x.page("Anything else cancels")
+	x.send("TRUST 127.0.0.1\r")
+	x.expect("How do you log in")
+	x.stop()
+	m.sh("alice", "ssh -i .ssh/id_plain -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes bob@127.0.0.1 true")
+	m.sh("root", "rm /etc/ssh/ssh_host_*; mv /root/hostkeys/* /etc/ssh/; rmdir /root/hostkeys; systemctl restart ssh; cp -p /root/bob-keys /home/bob/.ssh/authorized_keys; rm -rf /home/alice/.config/dast /home/alice/.ssh/id_* /home/alice/.ssh/known_hosts*")
 }

@@ -10,6 +10,7 @@ func init() {
 		{"Root Account", (*App).rootAccount},
 		{"SSH Server", (*App).sshServer},
 		{"SSH Keys", (*App).keys},
+		{"Servers", (*App).servers},
 	}
 }
 
