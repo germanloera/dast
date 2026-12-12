@@ -1,0 +1,140 @@
+package detection
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"path"
+	"strings"
+)
+
+// Security collects basic facts. It is not an audit and gives no rating.
+type Security struct {
+	SSHServer         string            `json:"ssh_server"`
+	SSHSettings       map[string]string `json:"ssh_settings,omitempty"`
+	AppArmor          string            `json:"apparmor"`
+	SELinux           string            `json:"selinux"`
+	SecureBoot        string            `json:"secure_boot"`
+	AutomaticUpdates  string            `json:"automatic_updates"`
+	RebootRequired    bool              `json:"reboot_required"`
+	SudoInstalled     bool              `json:"sudo_installed"`
+	BruteForceService string            `json:"brute_force_service"`
+}
+
+func probeSecurity(ctx context.Context, h *Host) (Security, Check) {
+	c := Check{Status: OK}
+	s := Security{SSHServer: "not installed", AppArmor: "not loaded", SELinux: "not loaded", SecureBoot: "unknown",
+		AutomaticUpdates: "not configured", SudoInstalled: h.HasTool("sudo"), BruteForceService: "not installed",
+		RebootRequired: h.FS.Exists("/run/reboot-required") || h.FS.Exists("/var/run/reboot-required")}
+
+	units, note := h.units(ctx, unitQuery{"ssh", "sshd"}, unitQuery{"ssh.socket", ""}, unitQuery{"fail2ban", "fail2ban-server"})
+	if note != "" {
+		c.note("%s", note)
+	}
+	if h.HasTool("sshd") {
+		s.SSHServer = "stopped"
+		if units["ssh"].Active {
+			s.SSHServer = "running"
+		} else if units["ssh.socket"].Active {
+			s.SSHServer = "starts on demand"
+		} else if note != "" {
+			s.SSHServer = "installed, state unknown"
+		}
+		set := map[string]string{}
+		if err := h.sshSettings("/etc/ssh/sshd_config", set, 0); err != nil {
+			c.fail("sshd_config", err)
+		} else {
+			s.SSHSettings = map[string]string{}
+			// Defaults of OpenSSH as packaged by Debian and Ubuntu.
+			for k, def := range map[string]string{"permitrootlogin": "prohibit-password", "passwordauthentication": "yes", "pubkeyauthentication": "yes", "port": "22"} {
+				if v, ok := set[k]; ok {
+					s.SSHSettings[k] = v
+				} else {
+					s.SSHSettings[k] = def + " (default)"
+				}
+			}
+			c.note("SSH settings come from the configuration files; Match blocks are not evaluated")
+		}
+	}
+	switch h.FS.ReadString("/sys/module/apparmor/parameters/enabled") {
+	case "Y":
+		s.AppArmor = "enabled"
+	case "N":
+		s.AppArmor = "disabled"
+	}
+	switch h.FS.ReadString("/sys/fs/selinux/enforce") {
+	case "1":
+		s.SELinux = "enforcing"
+	case "0":
+		s.SELinux = "permissive"
+	}
+	if !h.FS.Exists("/sys/firmware/efi") {
+		s.SecureBoot = "not available (no UEFI)"
+	} else if v := h.FS.Glob("/sys/firmware/efi/efivars/SecureBoot-*"); len(v) == 1 {
+		// Four attribute bytes followed by the value.
+		if b, err := h.FS.ReadFile(v[0]); err == nil && len(b) == 5 {
+			s.SecureBoot = "disabled"
+			if b[4] == 1 {
+				s.SecureBoot = "enabled"
+			}
+		}
+	}
+	if h.FS.Exists("/usr/bin/unattended-upgrade") || h.FS.Exists("/usr/bin/unattended-upgrades") {
+		s.AutomaticUpdates = "installed, not enabled"
+		for _, p := range h.FS.Glob("/etc/apt/apt.conf.d/*") {
+			for _, l := range strings.Split(h.FS.ReadString(p), "\n") {
+				f := strings.Fields(strings.NewReplacer(`"`, " ", ";", " ").Replace(l))
+				if len(f) == 2 && f[0] == "APT::Periodic::Unattended-Upgrade" { // later files win
+					s.AutomaticUpdates = "enabled"
+					if f[1] == "0" {
+						s.AutomaticUpdates = "installed, not enabled"
+					}
+				}
+			}
+		}
+	}
+	if u := units["fail2ban"]; u.Active {
+		s.BruteForceService = "fail2ban running"
+	} else if u.Installed {
+		s.BruteForceService = "fail2ban installed, not running"
+	}
+	return s, c
+}
+
+// sshSettings collects global options. As in sshd, the first value wins and
+// Include is expanded in place.
+func (h *Host) sshSettings(p string, set map[string]string, depth int) error {
+	if depth > 8 {
+		return errors.New("includes are nested too deeply")
+	}
+	b, err := h.FS.ReadFile(p)
+	if err != nil {
+		return err
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(strings.Replace(l, "=", " ", 1))
+		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		switch k := strings.ToLower(f[0]); k {
+		case "match":
+			return nil
+		case "include":
+			for _, g := range f[1:] {
+				if !path.IsAbs(g) {
+					g = "/etc/ssh/" + g
+				}
+				for _, q := range h.FS.Glob(g) {
+					if err := h.sshSettings(q, set, depth+1); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						return err
+					}
+				}
+			}
+		default:
+			if _, ok := set[k]; !ok {
+				set[k] = strings.Trim(f[1], `"`)
+			}
+		}
+	}
+	return nil
+}

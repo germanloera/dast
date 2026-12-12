@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -172,7 +173,16 @@ type Fake struct {
 	Out   map[string]string
 	Err   map[string]error
 	Tools map[string]bool
-	Calls []string
+
+	mu    sync.Mutex
+	calls []string
+}
+
+// Calls returns the commands run so far.
+func (f *Fake) Calls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
 }
 
 // Look succeeds for any tool that has a canned answer or is listed in Tools.
@@ -191,7 +201,9 @@ func (f *Fake) Look(name string) (string, error) {
 // Run returns the canned answer for c.
 func (f *Fake) Run(_ context.Context, c Cmd) (Result, error) {
 	key := strings.Join(append([]string{c.Name}, c.Args...), " ")
-	f.Calls = append(f.Calls, key)
+	f.mu.Lock()
+	f.calls = append(f.calls, key)
+	f.mu.Unlock()
 	if err := f.Err[key]; err != nil {
 		return Result{Stdout: f.Out[key], Code: 1}, err
 	}

@@ -42,7 +42,7 @@ func (f FS) logical(host string) string {
 }
 
 // MaxRead bounds ReadFile.
-const MaxRead = 16 << 20
+const MaxRead = 64 << 20
 
 // ReadFile reads a regular file of at most MaxRead bytes.
 func (f FS) ReadFile(p string) ([]byte, error) {
