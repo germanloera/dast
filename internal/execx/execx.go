@@ -58,6 +58,15 @@ type Cmd struct {
 	Args    []string
 	Stdin   []byte
 	Timeout time.Duration
+	// Transaction marks a command that must never be interrupted, such as
+	// dpkg. It has no time limit, ignores cancellation and runs in its own
+	// session, so that losing the terminal does not reach it.
+	Transaction bool
+	// Progress receives the output while the command runs. Write errors are
+	// ignored: the terminal may disappear before the command ends.
+	Progress io.Writer
+	// Env adds variables to the fixed environment.
+	Env []string
 }
 
 // Result is the captured output of a command.
@@ -97,11 +106,16 @@ func (s System) Run(ctx context.Context, c Cmd) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if c.Timeout <= 0 {
-		c.Timeout = defaultTimeout
+	if c.Transaction {
+		ctx = context.WithoutCancel(ctx)
+	} else {
+		if c.Timeout <= 0 {
+			c.Timeout = defaultTimeout
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
+		defer cancel()
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
-	defer cancel()
 
 	var stdout, stderr capped
 	cmd := exec.CommandContext(ctx, path, c.Args...)
@@ -109,11 +123,16 @@ func (s System) Run(ctx context.Context, c Cmd) (Result, error) {
 		"PATH=" + strings.Join(SearchPath, ":"),
 		"LC_ALL=C", "LANG=C", "TERM=dumb", "PAGER=cat", "SYSTEMD_PAGER=cat",
 	}
+	cmd.Env = append(cmd.Env, c.Env...)
 	cmd.Dir = "/"
 	cmd.Stdin = bytes.NewReader(c.Stdin)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if c.Progress != nil {
+		w := &shared{w: c.Progress}
+		cmd.Stdout, cmd.Stderr = tee{&stdout, w}, tee{&stderr, w}
+	}
 	// Own process group, so that a timeout also ends any children.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: !c.Transaction, Setsid: c.Transaction}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
 
@@ -128,10 +147,32 @@ func (s System) Run(ctx context.Context, c Cmd) (Result, error) {
 		res.Code = ee.ExitCode()
 		return res, &ExitError{Name: c.Name, Code: res.Code, Stderr: res.Stderr}
 	}
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The command succeeded, but a service it started kept the output open.
+		return res, nil
+	}
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", c.Name, err)
 	}
 	return res, nil
+}
+
+// shared serialises progress from standard output and standard error.
+type shared struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+type tee struct {
+	keep io.Writer
+	show *shared
+}
+
+func (t tee) Write(p []byte) (int, error) {
+	t.show.mu.Lock()
+	_, _ = t.show.w.Write(p)
+	t.show.mu.Unlock()
+	return t.keep.Write(p)
 }
 
 // capped keeps the first maxOutput bytes and discards the rest.

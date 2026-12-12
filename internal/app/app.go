@@ -176,7 +176,7 @@ func (a *App) change(id, action string, params any) (*operation.Outcome, bool) {
 	if !ok {
 		return nil, false
 	}
-	req.Action = permissions.ActionExecute
+	req.Action, req.Live = permissions.ActionExecute, true
 	req.Confirm = operation.Confirmation{Digest: p.Digest(), Typed: typed}
 	if resp, err = a.call(req); err != nil {
 		a.message("Not completed", err.Error())
@@ -191,8 +191,11 @@ func planDocument(l operation.Level, p operation.Plan) ui.Document {
 	b.Add("Action", "%s", p.Summary)
 	b.Add("Kind", "%s", l)
 	blocks := []ui.Block{b}
-	if len(p.Warnings) > 0 {
+	if len(p.Warnings) > 0 || p.NoUndo != "" {
 		w := ui.Block{Heading: "Warnings"}
+		if p.NoUndo != "" {
+			w.Add("!", "this cannot be undone: %s", p.NoUndo)
+		}
 		for _, s := range p.Warnings {
 			w.Add("!", "%s", s)
 		}
@@ -217,6 +220,9 @@ func planDocument(l operation.Level, p operation.Plan) ui.Document {
 	}
 	list("Will be created", p.Artifacts)
 	list("Commands that run", p.Commands)
+	if p.Undo != "" {
+		list("If it fails", []string{p.Undo})
+	}
 	return ui.Document{Title: "Please confirm", Blocks: blocks}
 }
 
@@ -232,6 +238,8 @@ func outcomeDocument(o operation.Outcome) ui.Document {
 		title, text = "Failed and undone", "The change failed. The previous state was restored and checked."
 	case operation.RollbackFailed:
 		title, text = "Failed - action needed", "The change failed and could not be undone completely. Restore the backup below or see the recovery guide."
+	case operation.PartlyDone:
+		title, text = "Failed - partly done", "The change failed and cannot be undone. Below is what was completed and what is missing."
 	default:
 		title, text = string(o.Status), ""
 	}
@@ -251,7 +259,14 @@ func outcomeDocument(o operation.Outcome) ui.Document {
 		}
 		s.Add(x.Name, "%s", r)
 	}
-	return ui.Document{Title: title, Blocks: nonEmpty(b, s)}
+	done, missing := ui.Block{Heading: "Completed"}, ui.Block{Heading: "Not completed"}
+	for _, x := range o.Completed {
+		done.Add("-", "%s", x)
+	}
+	for _, x := range o.Missing {
+		missing.Add("-", "%s", x)
+	}
+	return ui.Document{Title: title, Blocks: nonEmpty(b, missing, done, s)}
 }
 
 // --- Backup & Restore

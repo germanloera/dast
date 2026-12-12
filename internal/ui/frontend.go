@@ -11,6 +11,7 @@ type Field struct {
 	Value   string
 	Help    string
 	Options []string
+	Secret  bool // not shown while typing
 	Check   func(string) error
 }
 
@@ -21,12 +22,16 @@ type Field struct {
 type Frontend interface {
 	// Run calls main and returns when it ends or the user quits.
 	Run(main func()) error
-	// Menu returns the chosen index, or false for "back".
+	// Menu returns the chosen index, or false for "back". Long lists can be
+	// filtered by the user.
 	Menu(title, intro string, items []Item, back string) (int, bool)
 	// Show displays a document until the user closes it.
 	Show(Document)
 	// Form returns the values of the fields, or false if cancelled.
 	Form(title, intro string, fields []Field) ([]string, bool)
+	// Checklist lets the user switch items on and off. It returns the new
+	// state, or false if cancelled.
+	Checklist(title, intro string, items []Item, on []bool) ([]bool, bool)
 	// Confirm shows a plan. The default answer is no. If phrase is set, the
 	// user must type it; what was typed is returned.
 	Confirm(doc Document, action, phrase string) (typed string, ok bool)

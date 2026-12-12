@@ -3,6 +3,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -126,32 +127,113 @@ func titled(b *tview.Box, title string) {
 
 // Menu implements ui.Frontend.
 func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int, bool) {
-	n := present(f, "Up/Down select   Enter open   Esc "+strings.ToLower(back)+"   Ctrl-C quit", func(answer func(int)) tview.Primitive {
-		l := tview.NewList().ShowSecondaryText(false).SetHighlightFullLine(true).SetUseStyleTags(false, false)
-		l.SetSelectedStyle(f.selected())
-		l.SetMainTextStyle(tcell.StyleDefault)
+	long := len(items) > 15
+	hint := "Up/Down select   Enter open   Esc " + strings.ToLower(back) + "   Ctrl-C quit"
+	if long {
+		hint = "Up/Down select   Enter open   / filter   Esc " + strings.ToLower(back) + "   Ctrl-C quit"
+	}
+	n := present(f, hint, func(answer func(int)) tview.Primitive {
+		l := f.list(title)
 		w := 0
 		for _, i := range items {
 			w = max(w, tview.TaggedStringWidth(tview.Escape(i.Label)))
 		}
-		for k, i := range items {
-			key := rune(0)
-			if k < 9 {
-				key = rune('1' + k)
+		fill := func(filter string) {
+			l.Clear()
+			for k, i := range items {
+				if !i.Match(filter) {
+					continue
+				}
+				key := rune(0)
+				if n := l.GetItemCount(); n < 9 {
+					key = rune('1' + n)
+				}
+				l.AddItem(fmt.Sprintf("%-*s  %s", w, ui.Clean(i.Label), ui.Clean(i.Detail)), "", key, func() { answer(k) })
 			}
-			l.AddItem(fmt.Sprintf("%-*s  %s", w, ui.Clean(i.Label), ui.Clean(i.Detail)), "", key, func() { answer(k) })
+			l.AddItem(back, "", '0', func() { answer(-1) })
 		}
-		l.AddItem(back, "", '0', func() { answer(-1) })
+		fill("")
 		l.SetDoneFunc(func() { answer(-1) })
-		titled(l.Box, title)
-		if intro == "" {
-			return l
+		page := tview.NewFlex().SetDirection(tview.FlexRow)
+		if intro != "" {
+			t := tview.NewTextView().SetText(ui.Clean(intro)).SetWordWrap(true)
+			t.SetBorderPadding(0, 0, 2, 2)
+			page.AddItem(t, 3, 0, false)
 		}
+		page.AddItem(l, 0, 1, true)
+		if long {
+			in := tview.NewInputField().SetLabel(" Filter: ")
+			in.SetFieldStyle(tcell.StyleDefault.Underline(true))
+			in.SetChangedFunc(fill)
+			in.SetDoneFunc(func(k tcell.Key) {
+				if k == tcell.KeyEscape {
+					in.SetText("")
+				}
+				f.app.SetFocus(l)
+			})
+			page.AddItem(in, 1, 0, false)
+			l.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
+				if e.Key() == tcell.KeyRune && e.Rune() == '/' {
+					f.app.SetFocus(in)
+					return nil
+				}
+				return e
+			})
+		}
+		return page
+	})
+	return n, n >= 0
+}
+
+func (f *Frontend) list(title string) *tview.List {
+	l := tview.NewList().ShowSecondaryText(false).SetHighlightFullLine(true).SetUseStyleTags(false, false)
+	l.SetSelectedStyle(f.selected())
+	l.SetMainTextStyle(tcell.StyleDefault)
+	titled(l.Box, title)
+	return l
+}
+
+// Checklist implements ui.Frontend.
+func (f *Frontend) Checklist(title, intro string, items []ui.Item, on []bool) ([]bool, bool) {
+	on = slices.Clone(on)
+	ok := present(f, "Up/Down select   Space switch   Enter continue   Esc cancel", func(answer func(bool)) tview.Primitive {
+		l := f.list(title)
+		w := 0
+		for _, i := range items {
+			w = max(w, tview.TaggedStringWidth(tview.Escape(i.Label)))
+		}
+		label := func(k int) string {
+			mark := "[ ]"
+			if on[k] {
+				mark = "[x]"
+			}
+			return fmt.Sprintf("%s %-*s  %s", mark, w, ui.Clean(items[k].Label), ui.Clean(items[k].Detail))
+		}
+		for k := range items {
+			l.AddItem(label(k), "", 0, nil)
+		}
+		l.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
+			switch {
+			case e.Key() == tcell.KeyRune && e.Rune() == ' ':
+				k := l.GetCurrentItem()
+				on[k] = !on[k]
+				l.SetItemText(k, label(k), "")
+				return nil
+			case e.Key() == tcell.KeyEnter:
+				answer(true)
+				return nil
+			}
+			return e
+		})
+		l.SetDoneFunc(func() { answer(false) })
 		t := tview.NewTextView().SetText(ui.Clean(intro)).SetWordWrap(true)
 		t.SetBorderPadding(0, 0, 2, 2)
 		return tview.NewFlex().SetDirection(tview.FlexRow).AddItem(t, 3, 0, false).AddItem(l, 0, 1, true)
 	})
-	return n, n >= 0
+	if !ok {
+		return nil, false
+	}
+	return on, true
 }
 
 func (f *Frontend) selected() tcell.Style {
@@ -236,6 +318,8 @@ func (f *Frontend) Form(title, intro string, fields []ui.Field) ([]string, bool)
 				dd.SetListStyles(tcell.StyleDefault, f.selected())
 				dd.SetFocusedStyle(f.selected())
 				form.AddFormItem(dd)
+			} else if d.Secret {
+				form.AddPasswordField(d.Label+" ", "", 0, '*', nil)
 			} else {
 				form.AddInputField(d.Label+" ", d.Value, 0, nil, nil)
 			}
@@ -247,7 +331,10 @@ func (f *Frontend) Form(title, intro string, fields []ui.Field) ([]string, bool)
 				case *tview.DropDown:
 					_, vals[i] = it.GetCurrentOption()
 				case *tview.InputField:
-					vals[i] = strings.TrimSpace(it.GetText())
+					vals[i] = it.GetText()
+					if !d.Secret {
+						vals[i] = strings.TrimSpace(vals[i])
+					}
 				}
 				if d.Check != nil {
 					if err := d.Check(vals[i]); err != nil {

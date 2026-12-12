@@ -57,6 +57,8 @@ type Env struct {
 	Backups backup.Store
 	Actor   string
 	DryRun  bool
+	// Progress shows the output of long-running tools. It may be nil.
+	Progress io.Writer
 }
 
 // FileChange is one file an operation will change.
@@ -74,6 +76,12 @@ type Plan struct {
 	Artifacts []string `json:"artifacts,omitempty"`
 	Commands  []string `json:"commands,omitempty"`
 	Warnings  []string `json:"warnings,omitempty"`
+	// Undo says how the change is reversed if it is not only a matter of
+	// Files. The operation must then implement UndoVerifier.
+	Undo string `json:"undo,omitempty"`
+	// NoUndo says why the change cannot be reversed. If it fails, the engine
+	// reports what was done instead of rolling back.
+	NoUndo string `json:"no_undo,omitempty"`
 	// Phrase must be typed to confirm a destructive operation.
 	Phrase string `json:"phrase,omitempty"`
 	// State fingerprints what the plan was based on, so that a change made
@@ -114,6 +122,16 @@ type Operation interface {
 // Resulter is implemented by operations that return data.
 type Resulter interface{ Result() any }
 
+// UndoVerifier checks that Rollback restored state that is not in files.
+type UndoVerifier interface {
+	VerifyUndo(context.Context, *Env) error
+}
+
+// Reporter tells how far a change got that failed and cannot be undone.
+type Reporter interface {
+	Report(context.Context, *Env) (done, missing []string, err error)
+}
+
 // Confirmation is the user's answer to a plan.
 type Confirmation struct {
 	Digest string `json:"digest"`
@@ -132,6 +150,7 @@ const (
 	Failed         Status = "failed"
 	RolledBack     Status = "rolled_back"
 	RollbackFailed Status = "rollback_failed"
+	PartlyDone     Status = "partly_done"
 )
 
 // Step is one stage of an execution.
@@ -142,11 +161,14 @@ type Step struct {
 
 // Outcome reports exactly what happened.
 type Outcome struct {
-	Status   Status          `json:"status"`
-	Steps    []Step          `json:"steps,omitempty"`
-	BackupID string          `json:"backup_id,omitempty"`
-	Error    string          `json:"error,omitempty"`
-	Data     json.RawMessage `json:"data,omitempty"`
+	Status   Status `json:"status"`
+	Steps    []Step `json:"steps,omitempty"`
+	BackupID string `json:"backup_id,omitempty"`
+	// Completed and Missing are set for PartlyDone.
+	Completed []string        `json:"completed,omitempty"`
+	Missing   []string        `json:"missing,omitempty"`
+	Error     string          `json:"error,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
 }
 
 func (o *Outcome) step(name string, err error) bool {
@@ -200,8 +222,12 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 		return refuse(errors.New("operation has no valid risk level"))
 	case op.Level() == Destructive && (plan.Phrase == "" || c.Typed != plan.Phrase):
 		return refuse(errors.New("a destructive operation must be confirmed by typing the requested text"))
-	case op.Level() == Reversible && len(plan.Files) == 0 && len(plan.Artifacts) == 0:
-		return refuse(errors.New("the plan names nothing that could be backed up, so the change would not be reversible"))
+	case len(plan.Files) == 0 && len(plan.Artifacts) == 0 && plan.Undo == "" && plan.NoUndo == "":
+		return refuse(errors.New("the plan does not say how the change can be reversed"))
+	}
+	undo, canVerify := op.(UndoVerifier)
+	if plan.Undo != "" && !canVerify {
+		return refuse(errors.New("the operation cannot check its own reversal"))
 	}
 	unlock, err := lock(env)
 	if err != nil {
@@ -233,7 +259,21 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 		log.Info("operation completed", "backup", o.BackupID)
 		return finish(o, op)
 	}
+	if plan.NoUndo != "" {
+		o.Status = PartlyDone
+		if r, ok := op.(Reporter); ok {
+			var done, missing []string
+			err := guard(func() (err error) { done, missing, err = r.Report(ctx, env); return })
+			o.step("check what was done", err)
+			o.Completed, o.Missing = done, missing
+		}
+		log.Error("operation failed and cannot be undone", "error", o.Error, "completed", len(o.Completed), "missing", len(o.Missing))
+		return o
+	}
 	err = guard(func() error { return op.Rollback(ctx, env, o.BackupID) })
+	if err == nil && plan.Undo != "" {
+		err = guard(func() error { return undo.VerifyUndo(ctx, env) })
+	}
 	if err == nil && o.BackupID != "" {
 		// Do not trust the rollback either: compare with the backup.
 		var diff []backup.Change

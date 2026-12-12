@@ -44,6 +44,8 @@ type Request struct {
 	Params    json.RawMessage        `json:"params"`
 	Confirm   operation.Confirmation `json:"confirm"`
 	DryRun    bool                   `json:"dry_run"`
+	// Live asks for the terminal, to show the output of running tools.
+	Live bool `json:"-"`
 }
 
 // Response is the only thing the helper writes to standard output.
@@ -86,11 +88,24 @@ func Serve(in io.Reader, out io.Writer, reg operation.Registry, newEnv func(dryR
 	if os.Geteuid() != 0 {
 		return errors.New("the helper is started by DAST itself and needs root")
 	}
-	// Finish what was started even if the terminal closes or Ctrl-C is hit.
-	signal.Ignore(syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGPIPE)
-	syscall.Umask(0o077)
+	Uninterrupted()
 	resp := serve(in, reg, newEnv)
 	return json.NewEncoder(out).Encode(resp)
+}
+
+// Uninterrupted prepares a privileged process. It finishes what it started even
+// if the terminal closes or Ctrl-C is hit. The signals are received and dropped
+// rather than ignored, because ignored signals would be inherited by the tools
+// DAST starts, and package scripts rely on the defaults. For the same reason
+// the umask is the usual one; DAST sets the mode of its own files explicitly.
+func Uninterrupted() {
+	c := make(chan os.Signal, 8)
+	signal.Notify(c, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGPIPE)
+	go func() {
+		for range c {
+		}
+	}()
+	syscall.Umask(0o022)
 }
 
 func serve(in io.Reader, reg operation.Registry, newEnv func(bool) (*operation.Env, error)) Response {
@@ -129,7 +144,12 @@ type Client struct {
 func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 	r.Version = buildinfo.Version
 	if c.Local != nil {
-		return result(c.Local(ctx, r))
+		if !r.Live {
+			return result(c.Local(ctx, r))
+		}
+		var resp Response
+		c.Suspend(func() { resp = c.Local(ctx, r) })
+		return result(resp)
 	}
 	sudo, err := c.Runner.Look("sudo")
 	if err != nil {

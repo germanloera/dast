@@ -154,3 +154,47 @@ func TestDryRunAndLock(t *testing.T) {
 		t.Fatalf("%+v inner=%s", o, inner)
 	}
 }
+
+// tool changes something that is not a file.
+type tool struct {
+	edit
+	undone, verifyUndoFails bool
+}
+
+func (x *tool) Rollback(context.Context, *operation.Env, string) error { x.undone = true; return nil }
+func (x *tool) VerifyUndo(context.Context, *operation.Env) error {
+	if x.verifyUndoFails {
+		return errors.New("still changed")
+	}
+	return nil
+}
+func (x *tool) Report(context.Context, *operation.Env) ([]string, []string, error) {
+	return []string{"a"}, []string{"b"}, nil
+}
+
+func TestChangesWithoutFiles(t *testing.T) {
+	boom := func() error { return errors.New("boom") }
+	undo, noUndo := operation.Plan{Undo: "stop it again"}, operation.Plan{NoUndo: "old version is gone"}
+	for name, c := range map[string]struct {
+		plan   operation.Plan
+		fails  bool
+		want   operation.Status
+		undone bool
+	}{
+		"undo":            {undo, false, operation.RolledBack, true},
+		"undo is checked": {undo, true, operation.RollbackFailed, true},
+		"no undo":         {noUndo, false, operation.PartlyDone, false},
+	} {
+		env := newEnv(t)
+		op := &tool{edit: edit{level: operation.Reversible, plan: c.plan, apply: boom}, verifyUndoFails: c.fails}
+		o := operation.Execute(context.Background(), env, op, confirmed(t, env, op))
+		if o.Status != c.want || op.undone != c.undone || (c.want == operation.PartlyDone) != (len(o.Completed) == 1 && len(o.Missing) == 1) {
+			t.Errorf("%s: %+v undone=%v", name, o, op.undone)
+		}
+	}
+	env := newEnv(t) // promises an undo it cannot check
+	op := &edit{level: operation.Reversible, plan: undo}
+	if o := operation.Execute(context.Background(), env, op, confirmed(t, env, op)); o.Status != operation.Refused {
+		t.Errorf("%+v", o)
+	}
+}

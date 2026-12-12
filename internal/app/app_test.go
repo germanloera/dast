@@ -28,7 +28,7 @@ func newApp(t *testing.T, front ui.Frontend, dryRun bool) *app.App {
 		fixtures.Tree{"/etc/fstab": "v1", "/etc/ssh/sshd_config": "Port 22\n", "/etc/ssh/ssh_host_rsa_key": "SECRET", "/etc/hosts": "evil \x1b]0;x\x07"}), nil)
 	env := &operation.Env{FS: h.FS, Now: time.Now, Log: logging.Discard(), Backups: backup.Store{FS: h.FS, Dir: backup.DefaultDir, Now: time.Now}}
 	return &app.App{UI: front, Host: h, Config: config.Default(), Log: logging.Discard(), Root: true, DryRun: dryRun,
-		Client: &permissions.Client{Local: func(ctx context.Context, r permissions.Request) permissions.Response {
+		Client: &permissions.Client{Suspend: front.Suspend, Local: func(ctx context.Context, r permissions.Request) permissions.Response {
 			e := *env
 			return permissions.Handle(ctx, &e, builtin.Registry(), r)
 		}}}

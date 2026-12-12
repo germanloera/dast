@@ -1,6 +1,7 @@
 package execx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -56,5 +57,35 @@ func TestOutputIsCapped(t *testing.T) {
 	}
 	if !res.Truncated || len(res.Stdout) != maxOutput {
 		t.Fatalf("truncated=%v len=%d", res.Truncated, len(res.Stdout))
+	}
+}
+
+// Package scripts depend on an ordinary process environment.
+func TestTransactionEnvironment(t *testing.T) {
+	var live bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // must not matter
+	res, err := System{}.Run(ctx, Cmd{Name: "cat", Args: []string{"/proc/self/status", "/proc/self/stat"}, Transaction: true, Progress: &live})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Stdout, "SigIgn:\t0000000000000000") || live.String() != res.Stdout {
+		t.Fatalf("live %d bytes\n%s", live.Len(), res.Stdout)
+	}
+	lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
+	f := strings.Fields(lines[len(lines)-1])
+	if f[0] != f[5] { // process ID and session ID
+		t.Fatalf("not a session leader: %v", f[:8])
+	}
+}
+
+type broken struct{}
+
+func (broken) Write([]byte) (int, error) { return 0, errors.New("terminal is gone") }
+
+func TestLostTerminalDoesNotStopACommand(t *testing.T) {
+	res, err := System{}.Run(context.Background(), Cmd{Name: "seq", Args: []string{"100000"}, Progress: broken{}})
+	if err != nil || !strings.HasSuffix(res.Stdout, "\n100000\n") {
+		t.Fatal(err, len(res.Stdout))
 	}
 }

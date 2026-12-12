@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v2/terminfo"
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"github.com/germanloera/dast/internal/app"
@@ -80,6 +81,19 @@ func terminal() Terminal {
 	return t
 }
 
+// echo switches whether the terminal shows what is typed.
+func echo(on bool) {
+	fd := int(os.Stdin.Fd())
+	t, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	if err != nil {
+		return
+	}
+	if t.Lflag |= unix.ECHO; !on {
+		t.Lflag &^= unix.ECHO
+	}
+	_ = unix.IoctlSetTermios(fd, unix.TCSETS, t)
+}
+
 func userDir(env, fallback string) string {
 	if d := os.Getenv(env); filepath.IsAbs(d) {
 		return filepath.Join(d, "dast")
@@ -113,6 +127,7 @@ func systemEnv(dryRun bool, level slog.Level, actor string) (*operation.Env, err
 		return nil, fmt.Errorf("the log of changes cannot be opened: %w", err)
 	}
 	env.Log = log.With("version", buildinfo.Version)
+	env.Progress = os.Stderr
 	return env, nil
 }
 
@@ -185,6 +200,7 @@ func Run(o Options) error {
 	} else {
 		f := text.New(os.Stdin, os.Stdout)
 		if t.TTY {
+			f.Echo = echo
 			f.Size = func() (int, int) { t := terminal(); return t.Width, t.Height }
 		}
 		if reason != "" {
@@ -194,6 +210,9 @@ func Run(o Options) error {
 	}
 	a.UI = front
 	a.Client = &permissions.Client{Runner: execx.System{}, Suspend: front.Suspend}
+	if root {
+		syscall.Umask(0o022) // tools started later inherit it; own files have explicit modes
+	}
 	if root || o.DryRun {
 		env, err := systemEnv(o.DryRun, atMostInfo(a.Config.LogLevel), actor())
 		if err != nil {

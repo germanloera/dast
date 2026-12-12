@@ -20,6 +20,9 @@ type Frontend struct {
 	// Size returns the columns and rows of the terminal. Zero rows mean that
 	// output is never paused.
 	Size func() (width, height int)
+	// Echo switches the display of typed characters. It is nil if the input
+	// is not a terminal.
+	Echo func(on bool)
 }
 
 // New returns a text frontend.
@@ -55,26 +58,69 @@ func (f *Frontend) title(s string) {
 	fmt.Fprintf(f.out, "\n%s\n%s\n", ui.Clean(s), strings.Repeat("=", len([]rune(s))))
 }
 
+// askSecret reads a line without showing it.
+func (f *Frontend) askSecret(prompt string) string {
+	if f.Echo != nil {
+		f.Echo(false)
+		defer func() {
+			f.Echo(true)
+			fmt.Fprintln(f.out)
+		}()
+	}
+	fmt.Fprint(f.out, prompt)
+	s, err := f.in.ReadString('\n')
+	if err != nil && s == "" {
+		ui.Quit()
+	}
+	return strings.TrimRight(s, "\r\n") // blanks may be part of a password
+}
+
+// maxListed keeps long lists from scrolling away; a filter finds the rest.
+const maxListed = 60
+
 // Menu implements ui.Frontend.
 func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int, bool) {
+	filter := ""
 	for {
 		f.title(title)
 		if intro != "" {
 			fmt.Fprintln(f.out, ui.Clean(intro))
 		}
-		w := 0
-		for _, i := range items {
-			w = max(w, len([]rune(i.Label)))
+		w, shown, matches := 0, map[int]bool{}, 0
+		for n, i := range items {
+			if !i.Match(filter) {
+				continue
+			}
+			if matches++; matches <= maxListed {
+				shown[n] = true
+				w = max(w, len([]rune(i.Label)))
+			}
 		}
 		for n, i := range items {
+			if !shown[n] {
+				continue
+			}
 			line := fmt.Sprintf("%3d. %s", n+1, ui.Clean(i.Label))
 			if i.Detail != "" {
 				line += strings.Repeat(" ", w-len([]rune(i.Label))) + "  " + ui.Clean(i.Detail)
 			}
 			fmt.Fprintln(f.out, line)
 		}
+		if filter != "" {
+			fmt.Fprintf(f.out, "Filter %q: %d of %d entries. Enter / alone to show all.\n", ui.Clean(filter), matches, len(items))
+		}
+		if matches > maxListed {
+			fmt.Fprintf(f.out, "Only the first %d of %d are listed.\n", maxListed, matches)
+		}
+		if len(items) > 15 {
+			fmt.Fprintln(f.out, "Enter /text to show only matching entries.")
+		}
 		fmt.Fprintf(f.out, "  0. %s\n", back)
 		s := f.ask("Choice: ")
+		if t, ok := strings.CutPrefix(s, "/"); ok {
+			filter = strings.TrimSpace(t)
+			continue
+		}
 		n, err := strconv.Atoi(s)
 		switch {
 		case err == nil && n == 0:
@@ -131,7 +177,12 @@ func (f *Frontend) Form(title, intro string, fields []ui.Field) ([]string, bool)
 			if len(d.Options) > 0 {
 				prompt += " (" + strings.Join(d.Options, "/") + ")"
 			}
-			s := f.ask(fmt.Sprintf("%s [%s]: ", ui.Clean(prompt), ui.Clean(d.Value)))
+			var s string
+			if d.Secret {
+				s = f.askSecret(ui.Clean(prompt) + " (not shown): ")
+			} else {
+				s = f.ask(fmt.Sprintf("%s [%s]: ", ui.Clean(prompt), ui.Clean(d.Value)))
+			}
 			if s == "!cancel" {
 				return nil, false
 			}
@@ -152,6 +203,39 @@ func (f *Frontend) Form(title, intro string, fields []ui.Field) ([]string, bool)
 		}
 	}
 	return out, true
+}
+
+// Checklist implements ui.Frontend.
+func (f *Frontend) Checklist(title, intro string, items []ui.Item, on []bool) ([]bool, bool) {
+	on = slices.Clone(on)
+	for {
+		f.title(title)
+		if intro != "" {
+			fmt.Fprintln(f.out, ui.Clean(intro))
+		}
+		for n, i := range items {
+			mark := " "
+			if on[n] {
+				mark = "x"
+			}
+			fmt.Fprintf(f.out, "%3d. [%s] %s  %s\n", n+1, mark, ui.Clean(i.Label), ui.Clean(i.Detail))
+		}
+		s := f.ask("Numbers to switch, Enter to continue, 0 to cancel: ")
+		if s == "" {
+			return on, true
+		}
+		for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == ',' }) {
+			n, err := strconv.Atoi(w)
+			if err != nil || n < 0 || n > len(items) {
+				fmt.Fprintf(f.out, "%q is not a number from 0 to %d.\n", ui.Clean(w), len(items))
+				break
+			}
+			if n == 0 {
+				return nil, false
+			}
+			on[n-1] = !on[n-1]
+		}
+	}
 }
 
 // Confirm implements ui.Frontend.
