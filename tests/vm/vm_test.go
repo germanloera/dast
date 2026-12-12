@@ -70,12 +70,13 @@ func has(t *testing.T, s string, want ...string) {
 
 // changed lists files whose content or metadata changed since the last mark.
 // What the running system or a login writes by itself is left out.
+// Ubuntu fetches meta-release-lts at a login, also without DAST.
 func (m *machine) mark() { m.t.Helper(); m.sh("root", "touch /run/mark; sleep 1.1") }
 func (m *machine) changed() string {
 	m.t.Helper()
 	return strings.TrimSpace(m.sh("root", `find / -xdev \( -path /var/log/journal -o -path /var/lib/systemd -o -path /var/lib/private -o -path /tmp -o -path /var/tmp \
 		-o -path /var/lib/cloud -o -path /var/lib/chrony -o -path /var/lib/apt -o -path /var/cache -o -path /var/lib/snapd -o -path /snap \) -prune -o -type f -cnewer /run/mark \
-		! -path '/var/log/*' ! -name motd.legal-displayed -print; find /var/log/dast /var/lib/dast /etc/dast -cnewer /run/mark 2>/dev/null || true`))
+		! -path '/var/log/*' ! -name motd.legal-displayed ! -path /var/lib/update-manager/meta-release-lts -print; find /var/log/dast /var/lib/dast /etc/dast -cnewer /run/mark 2>/dev/null || true`))
 }
 
 func detection(t *testing.T, m *machine) {
