@@ -56,6 +56,7 @@ type Env struct {
 	LogPath string // host path of the log shown by log.read
 	Backups backup.Store
 	Actor   string
+	User    string // login name of the actor, "" if unknown
 	DryRun  bool
 	// Progress shows the output of long-running tools. It may be nil.
 	Progress io.Writer

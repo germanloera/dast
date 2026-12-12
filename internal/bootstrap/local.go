@@ -8,11 +8,12 @@ import (
 	"github.com/germanloera/dast/internal/packages"
 	"github.com/germanloera/dast/internal/patterns"
 	"github.com/germanloera/dast/internal/permissions"
+	"github.com/germanloera/dast/internal/users"
 )
 
 // Registry holds every operation of DAST.
 func Registry() operation.Registry {
-	return operation.Merge(builtin.Registry(), packages.Registry(), patterns.Registry())
+	return operation.Merge(builtin.Registry(), packages.Registry(), patterns.Registry(), users.Registry())
 }
 
 // handler answers requests in this process: as root, or for a dry run, which

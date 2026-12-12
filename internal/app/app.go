@@ -50,6 +50,7 @@ var Modules = []Module{
 	{"System Overview", (*App).overview},
 	{"Software & Packages", (*App).software},
 	{"Software Patterns", (*App).patterns},
+	{"Users & Groups", (*App).users},
 	{"Backup & Restore", (*App).backups},
 	{"DAST Logs", (*App).logs},
 	{"Settings", (*App).settings},

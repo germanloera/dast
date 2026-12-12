@@ -116,7 +116,7 @@ func UserConfig() string {
 func systemEnv(dryRun bool, level slog.Level, actor string) (*operation.Env, error) {
 	f := fsx.New("/")
 	env := &operation.Env{FS: f, Run: execx.System{}, Now: time.Now, Log: logging.Discard(), LogPath: SystemLog,
-		Backups: backup.Store{FS: f, Dir: backup.DefaultDir, Now: time.Now}, Actor: actor, DryRun: dryRun}
+		Backups: backup.Store{FS: f, Dir: backup.DefaultDir, Now: time.Now}, Actor: actor, User: login(), DryRun: dryRun}
 	if dryRun {
 		return env, nil
 	}
@@ -151,6 +151,17 @@ func actor() string {
 		return u.Username
 	}
 	return fmt.Sprintf("uid %d", os.Getuid())
+}
+
+// login is the name of the person's own account.
+func login() string {
+	if n := os.Getenv("SUDO_USER"); n != "" {
+		return n
+	}
+	if u, err := user.Current(); err == nil {
+		return u.Username
+	}
+	return ""
 }
 
 // Run starts the interface.
