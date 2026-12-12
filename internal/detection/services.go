@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/germanloera/dast/internal/execx"
+	"github.com/germanloera/dast/internal/packages/sources"
 )
 
 // Services summarises the service manager.
@@ -192,46 +193,20 @@ func probePackages(ctx context.Context, h *Host) (Packages, Check) {
 
 // aptSources returns the active source files and the suites they name.
 func aptSources(h *Host) (files, suites []string) {
+	all, _ := sources.Load(h.FS) // unreadable files are simply not listed
 	seen := map[string]bool{}
-	for _, p := range append([]string{"/etc/apt/sources.list"}, append(h.FS.Glob("/etc/apt/sources.list.d/*.list"), h.FS.Glob("/etc/apt/sources.list.d/*.sources")...)...) {
-		s := h.FS.ReadString(p)
+	for _, f := range all {
 		used := false
-		if strings.HasSuffix(p, ".sources") {
-			for _, para := range strings.Split(s, "\n\n") {
-				var names []string
-				enabled := true
-				for _, l := range strings.Split(para, "\n") {
-					k, v, _ := strings.Cut(l, ":")
-					switch strings.ToLower(k) {
-					case "suites":
-						names = strings.Fields(v)
-					case "enabled":
-						enabled = !strings.EqualFold(strings.TrimSpace(v), "no")
-					}
-				}
-				if enabled && len(names) > 0 {
-					used = true
-					for _, n := range names {
-						seen[n] = true
-					}
-				}
-			}
-		} else {
-			for _, l := range strings.Split(s, "\n") {
-				l, _, _ = strings.Cut(l, "#")
-				if a := strings.IndexByte(l, '['); a >= 0 {
-					if b := strings.IndexByte(l[a:], ']'); b > 0 {
-						l = l[:a] + l[a+b+1:]
-					}
-				}
-				if f := strings.Fields(l); len(f) >= 3 && (f[0] == "deb" || f[0] == "deb-src") {
-					used = true
-					seen[f[2]] = true
+		for _, e := range f.Entries {
+			if e.Enabled {
+				used = true
+				for _, s := range e.Suites {
+					seen[s] = true
 				}
 			}
 		}
 		if used {
-			files = append(files, p)
+			files = append(files, f.Path)
 		}
 	}
 	return files, sortedKeys(seen)

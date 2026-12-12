@@ -36,13 +36,17 @@ func TestServeRejectsBadRequests(t *testing.T) {
 		"unknown parameter": strings.Replace(string(good), `"params":{}`, `"params":{"x":1}`, 1),
 		"too large":         strings.Repeat(" ", maxRequest+1),
 	} {
-		r := serve(strings.NewReader(in), builtin.Registry(), func(bool) (*operation.Env, error) { return testEnv(t), nil })
-		if r.Error == "" || r.Plan != nil || r.Outcome != nil {
+		r, _, err := read(strings.NewReader(in))
+		if err == nil && Handle(context.Background(), testEnv(t), builtin.Registry(), r).Error == "" {
 			t.Errorf("%s: accepted: %+v", name, r)
 		}
 	}
-	if r := serve(strings.NewReader(string(good)), builtin.Registry(), func(bool) (*operation.Env, error) { return testEnv(t), nil }); r.Error != "" {
-		t.Errorf("good request: %s", r.Error)
+	r, raw, err := read(strings.NewReader(string(good)))
+	if err != nil || string(raw) != string(good) {
+		t.Fatal(err)
+	}
+	if resp := Handle(context.Background(), testEnv(t), builtin.Registry(), r); resp.Error != "" {
+		t.Errorf("good request: %s", resp.Error)
 	}
 }
 

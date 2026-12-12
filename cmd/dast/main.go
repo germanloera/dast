@@ -27,8 +27,8 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) == 1 && args[0] == permissions.HelperArg {
-		return bootstrap.Helper()
+	if len(args) > 0 && args[0] == permissions.HelperArg {
+		return bootstrap.Helper(len(args) == 2 && args[1] == permissions.DetachedArg)
 	}
 	fl := flag.NewFlagSet("dast", flag.ExitOnError)
 	version := fl.Bool("version", false, "print version information and exit")

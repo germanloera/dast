@@ -36,6 +36,7 @@ type App struct {
 	Warnings []string
 
 	report *detection.Report
+	stale  bool // something was changed since the last examination
 }
 
 // Module is an entry of the main menu. Only working modules are listed.
@@ -47,6 +48,7 @@ type Module struct {
 // Modules is the main menu in order.
 var Modules = []Module{
 	{"System Overview", (*App).overview},
+	{"Software & Packages", (*App).software},
 	{"Backup & Restore", (*App).backups},
 	{"DAST Logs", (*App).logs},
 	{"Settings", (*App).settings},
@@ -63,6 +65,9 @@ func (a *App) Main() {
 	}
 	a.detect()
 	for {
+		if a.stale {
+			a.detect()
+		}
 		items := make([]ui.Item, len(Modules))
 		for i, m := range Modules {
 			items[i].Label = m.Label
@@ -81,6 +86,7 @@ func (a *App) Main() {
 }
 
 func (a *App) detect() {
+	a.stale = false
 	a.UI.Busy("Examining the system", func() {
 		a.report = detection.Detect(context.Background(), a.Host, time.Duration(a.Config.ProbeTimeout)*time.Second)
 	})
@@ -176,6 +182,7 @@ func (a *App) change(id, action string, params any) (*operation.Outcome, bool) {
 	if !ok {
 		return nil, false
 	}
+	a.stale = true
 	req.Action, req.Live = permissions.ActionExecute, true
 	req.Confirm = operation.Confirmation{Digest: p.Digest(), Typed: typed}
 	if resp, err = a.call(req); err != nil {
@@ -200,6 +207,13 @@ func planDocument(l operation.Level, p operation.Plan) ui.Document {
 			w.Add("!", "%s", s)
 		}
 		blocks = append(blocks, w)
+	}
+	if len(p.Changes) > 0 {
+		c := ui.Block{Heading: "Changes", Headers: []string{"What", "Change", "Details"}}
+		for _, x := range p.Changes {
+			c.Rows = append(c.Rows, []string{x.Subject, x.Action, orDash(x.Detail)})
+		}
+		blocks = append(blocks, c)
 	}
 	if len(p.Files) > 0 {
 		f := ui.Block{Heading: "Files that change (the current versions are backed up first)", Headers: []string{"File", "Change"}}

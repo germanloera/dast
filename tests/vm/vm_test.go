@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/germanloera/dast/internal/app"
 	"github.com/germanloera/dast/internal/operation"
 )
 
@@ -33,6 +35,7 @@ func TestMachines(t *testing.T) {
 			}{
 				{"detection", detection}, {"dry run", dryRun}, {"root", asRoot}, {"sudo user", sudoUser}, {"full screen", fullScreen},
 				{"no sudo rights", noRights}, {"failed apply", failedApply}, {"failed verify", failedVerify}, {"helper", helper},
+				{"packages", packageLife}, {"interrupted packages", packageTrouble}, {"repositories", repositories}, {"lost connection", lostConnection},
 				{"serial console", serialConsole}, {"sudo missing", sudoMissing}, // last: removes sudo
 			} {
 				t.Run(s.name, func(t *testing.T) {
@@ -43,6 +46,16 @@ func TestMachines(t *testing.T) {
 			}
 		})
 	}
+}
+
+// menu returns the number of a module in the main menu.
+func menu(label string) string {
+	for i, m := range app.Modules {
+		if m.Label == label {
+			return strconv.Itoa(i + 1)
+		}
+	}
+	panic("no module " + label)
 }
 
 func has(t *testing.T, s string, want ...string) {
@@ -108,7 +121,7 @@ func detection(t *testing.T, m *machine) {
 func dryRun(t *testing.T, m *machine) {
 	m.mark()
 	for _, u := range []string{"root", "bob"} {
-		out := m.sh(u, `printf '4\ntext\nno\n9\ndebug\n\n2\n1\n1\n\n\n\n\n0\n0\n' | dast --dry-run --text`)
+		out := m.sh(u, `printf '`+menu("Settings")+`\ntext\nno\n9\ndebug\n\n`+menu("Backup & Restore")+`\n1\n1\n\n\n\n\n0\n0\n' | dast --dry-run --text`)
 		has(t, out, "Dry run - this would happen", "/etc/dast/config.json", "Back up ")
 	}
 	if c := m.changed(); c != "" {
@@ -122,9 +135,9 @@ func asRoot(t *testing.T, m *machine) {
 	m.sh("root", `printf one > /etc/dast-a; chown alice:bob /etc/dast-a; chmod 640 /etc/dast-a
 		python3 -c 'import os;os.setxattr("/etc/dast-a","user.test",b"attr")'`)
 	before := m.sh("root", statA)
-	has(t, m.sh("root", `printf '2\n1\n99\n0\n0\n0\n' | dast --text`), "Please enter a number")
+	has(t, m.sh("root", `printf '`+menu("Backup & Restore")+`\n1\n99\n0\n0\n0\n' | dast --text`), "Please enter a number")
 	x := m.interactive("root", "dumb", "dast --text")
-	x.answer("Choice: ", "2")
+	x.answer("Choice: ", menu("Backup & Restore"))
 	x.answer("Choice: ", "1")
 	x.expect("Other files")
 	x.answer("Choice: ", lastItem(x, "Other files"))
@@ -180,7 +193,7 @@ func restoreNewest(x *terminal, sudo string) {
 func sudoUser(t *testing.T, m *machine) {
 	x := m.interactive("alice", "dumb", "dast")
 	x.expect("Using text menus")
-	x.answer("Choice: ", "4")
+	x.answer("Choice: ", menu("Settings"))
 	x.answer("Interface", "")
 	x.answer("Colors", "")
 	x.answer("Time limit", "9")
@@ -206,7 +219,7 @@ func sudoUser(t *testing.T, m *machine) {
 func fullScreen(t *testing.T, m *machine) {
 	x := m.interactive("alice", "xterm", "dast")
 	x.see("Backup & Restore")
-	x.send("2")
+	x.send(menu("Backup & Restore"))
 	x.see("Show and restore backups")
 	x.send("2")
 	x.answer("assword", password) // the terminal is handed to sudo
@@ -220,7 +233,7 @@ func fullScreen(t *testing.T, m *machine) {
 func noRights(t *testing.T, m *machine) {
 	m.mark()
 	x := m.interactive("bob", "dumb", "dast")
-	x.answer("Choice: ", "4")
+	x.answer("Choice: ", menu("Settings"))
 	x.answer("Interface", "")
 	x.answer("Colors", "")
 	x.answer("Time limit", "30")
@@ -243,7 +256,7 @@ func noRights(t *testing.T, m *machine) {
 func failedApply(t *testing.T, m *machine) {
 	m.sh("root", "printf a1 > /etc/dast-1; printf b1 > /etc/dast-2")
 	x := m.interactive("root", "dumb", "dast --text")
-	x.answer("Choice: ", "2")
+	x.answer("Choice: ", menu("Backup & Restore"))
 	x.answer("Choice: ", "1")
 	x.expect("Other files")
 	x.answer("Choice: ", lastItem(x, "Other files"))
@@ -307,7 +320,7 @@ func helper(t *testing.T, m *machine) {
 	// A program that everybody can modify must not be started through sudo.
 	m.sh("root", "cp /usr/local/bin/dast /opt/dast-open; chmod 777 /opt/dast-open")
 	x := m.interactive("alice", "dumb", "/opt/dast-open")
-	x.answer("Choice: ", "2")
+	x.answer("Choice: ", menu("Backup & Restore"))
 	x.answer("Choice: ", "2")
 	x.expect("refusing to run DAST as root")
 	x.stop()
@@ -323,7 +336,7 @@ func serialConsole(t *testing.T, m *machine) {
 	x.send("stty size; echo TERM=$TERM; dast; echo EXIT=$?\r")
 	x.expect("EXIT=$?") // the echo of the command line
 	x.see("Backup & Restore")
-	x.send("1")
+	x.send(menu("System Overview"))
 	x.see("Operating system")
 	x.send("\x03")
 	x.expect("EXIT=0")
@@ -337,7 +350,7 @@ func serialConsole(t *testing.T, m *machine) {
 func sudoMissing(t *testing.T, m *machine) {
 	m.sh("root", "mv /usr/bin/sudo /usr/bin/sudo.off")
 	x := m.interactive("alice", "dumb", "dast")
-	x.answer("Choice: ", "2")
+	x.answer("Choice: ", menu("Backup & Restore"))
 	x.answer("Choice: ", "2")
 	x.expect("sudo is not installed")
 	x.stop()

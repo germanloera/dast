@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,16 @@ func newText(t *testing.T, dryRun bool, lines ...string) (*app.App, *bytes.Buffe
 	return newApp(t, text.New(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out), dryRun), &out
 }
 
+// menu returns the number of a module in the main menu.
+func menu(title string) string {
+	for i, m := range app.Modules {
+		if m.Label == title {
+			return strconv.Itoa(i + 1)
+		}
+	}
+	panic("no module " + title)
+}
+
 func expect(t *testing.T, out string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -71,7 +82,7 @@ func TestEverySectionInTextMode(t *testing.T) {
 
 func TestBackupThenRestoreInTextMode(t *testing.T) {
 	a, out := newText(t, false,
-		"2", "1", "5", "/etc/fstab", "", "maybe", "no", "yes", "", // create; "maybe" is not an option
+		menu("Backup & Restore"), "1", "5", "/etc/fstab", "", "maybe", "no", "yes", "", // create; "maybe" is not an option
 		"0", "0")
 	fstab := a.Host.FS.Host("/etc/fstab")
 	s := script(t, a, out)
@@ -80,7 +91,7 @@ func TestBackupThenRestoreInTextMode(t *testing.T) {
 	os.WriteFile(fstab, []byte("v2"), 0o644)
 	for _, c := range []struct{ answer, want string }{{"", "v2"}, {"yes", "v1"}} { // the default answer is no
 		var buf bytes.Buffer
-		a.UI = text.New(strings.NewReader("2\n2\n1\n2\n"+c.answer+"\n\n0\n0\n0\n"), &buf)
+		a.UI = text.New(strings.NewReader(menu("Backup & Restore")+"\n2\n1\n2\n"+c.answer+"\n\n0\n0\n0\n"), &buf)
 		expect(t, script(t, a, &buf), "affects the next system start", "/etc/fstab  replace content")
 		if b, _ := os.ReadFile(fstab); string(b) != c.want {
 			t.Fatalf("answer %q: %q\n%s", c.answer, b, buf.String())
@@ -89,7 +100,7 @@ func TestBackupThenRestoreInTextMode(t *testing.T) {
 }
 
 func TestSettingsAndEndOfInput(t *testing.T) {
-	a, out := newText(t, false, "4", "text", "", "500", "5", "", "yes", "", "") // input ends in a menu
+	a, out := newText(t, false, menu("Settings"), "text", "", "500", "5", "", "yes", "", "") // input ends in a menu
 	expect(t, script(t, a, out), "Not accepted: enter a whole number from 1 to 60", "Please confirm", "Done")
 	c, _ := config.Load(a.Host.FS, "")
 	if c.Interface != "text" || c.ProbeTimeout != 5 || a.Config != c {
@@ -98,7 +109,7 @@ func TestSettingsAndEndOfInput(t *testing.T) {
 }
 
 func TestDryRunChangesNothing(t *testing.T) {
-	a, out := newText(t, true, "4", "text", "", "", "", "", "0")
+	a, out := newText(t, true, menu("Settings"), "text", "", "", "", "", "0")
 	expect(t, script(t, a, out), "nothing is changed", "Dry run - this would happen", "/etc/dast/config.json")
 	if a.Host.FS.Exists("/etc/dast") || a.Host.FS.Exists("/var/lib/dast") {
 		t.Fatal("dry run changed the system")
@@ -136,7 +147,7 @@ func TestFullScreen(t *testing.T) {
 	key := func(k tcell.Key, r rune) { scr.InjectKey(k, r, tcell.ModNone) }
 
 	wait("System Overview")
-	key(tcell.KeyRune, '4')
+	key(tcell.KeyRune, rune(menu("Settings")[0]))
 	wait("Settings for all users")
 	for range 4 {
 		key(tcell.KeyTab, 0)
@@ -149,7 +160,7 @@ func TestFullScreen(t *testing.T) {
 	if a.Host.FS.Exists("/etc/dast") {
 		t.Fatal("saved without confirmation")
 	}
-	key(tcell.KeyRune, '4')
+	key(tcell.KeyRune, rune(menu("Settings")[0]))
 	wait("Settings for all users")
 	for range 4 {
 		key(tcell.KeyTab, 0)

@@ -67,11 +67,20 @@ type FileChange struct {
 	Action string `json:"action"`
 }
 
+// Change is something other than a file that an operation will change.
+type Change struct {
+	Subject string `json:"subject"`
+	Action  string `json:"action"`
+	Detail  string `json:"detail,omitempty"`
+}
+
 // Plan is what the user is asked to confirm.
 type Plan struct {
 	Summary string `json:"summary"`
 	// Files lists all existing state that changes. The engine backs it up.
 	Files []FileChange `json:"files,omitempty"`
+	// Changes lists packages, accounts, services and the like.
+	Changes []Change `json:"changes,omitempty"`
 	// Artifacts are additions to DAST's own storage, which need no backup.
 	Artifacts []string `json:"artifacts,omitempty"`
 	Commands  []string `json:"commands,omitempty"`
@@ -364,4 +373,29 @@ func Decode[T any](b []byte) (T, error) {
 		return v, errors.New("invalid parameters: unexpected extra content")
 	}
 	return v, nil
+}
+
+// Build makes a registry entry from a constructor with typed parameters.
+func Build[T any](f func(T) Operation) func([]byte) (Operation, error) {
+	return func(b []byte) (Operation, error) {
+		p, err := Decode[T](b)
+		if err != nil {
+			return nil, err
+		}
+		return f(p), nil
+	}
+}
+
+// Merge combines registries. An ID that is used twice is a programming error.
+func Merge(rs ...Registry) Registry {
+	out := Registry{}
+	for _, r := range rs {
+		for id, f := range r {
+			if out[id] != nil {
+				panic("operation registered twice: " + id)
+			}
+			out[id] = f
+		}
+	}
+	return out
 }

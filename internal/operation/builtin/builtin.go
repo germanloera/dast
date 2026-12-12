@@ -30,21 +30,11 @@ const (
 // Registry returns all core operations.
 func Registry() operation.Registry {
 	return operation.Registry{
-		BackupCreate:  build(func(p CreateParams) operation.Operation { return &create{p: p} }),
-		BackupList:    build(func(ListParams) operation.Operation { return &list{} }),
-		BackupRestore: build(func(p RestoreParams) operation.Operation { return &restore{p: p} }),
-		LogRead:       build(func(p LogParams) operation.Operation { return &readLog{p: p} }),
-		SettingsSave:  build(func(c config.Config) operation.Operation { return &settings{c: c} }),
-	}
-}
-
-func build[T any](f func(T) operation.Operation) func([]byte) (operation.Operation, error) {
-	return func(b []byte) (operation.Operation, error) {
-		p, err := operation.Decode[T](b)
-		if err != nil {
-			return nil, err
-		}
-		return f(p), nil
+		BackupCreate:  operation.Build(func(p CreateParams) operation.Operation { return &create{p: p} }),
+		BackupList:    operation.Build(func(ListParams) operation.Operation { return &list{} }),
+		BackupRestore: operation.Build(func(p RestoreParams) operation.Operation { return &restore{p: p} }),
+		LogRead:       operation.Build(func(p LogParams) operation.Operation { return &readLog{p: p} }),
+		SettingsSave:  operation.Build(func(c config.Config) operation.Operation { return &settings{c: c} }),
 	}
 }
 

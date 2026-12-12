@@ -28,6 +28,9 @@ import (
 // HelperArg is the hidden argument that starts the helper.
 const HelperArg = "__helper"
 
+// DetachedArg follows HelperArg in the process that carries out a change.
+const DetachedArg = "detached"
+
 const maxRequest = 1 << 20
 
 // Actions a request may ask for.
@@ -84,13 +87,31 @@ func Handle(ctx context.Context, env *operation.Env, reg operation.Registry, r R
 
 // Serve is the body of the helper process. newEnv opens logs and is called
 // only for a well-formed request.
-func Serve(in io.Reader, out io.Writer, reg operation.Registry, newEnv func(dryRun bool) (*operation.Env, error)) error {
+//
+// A change is carried out by a second process in a session of its own. When a
+// connection is lost, sudo ends its command and the terminal goes away, but a
+// change that has begun must still be finished, checked and logged.
+func Serve(in io.Reader, out io.Writer, detached bool, reg operation.Registry, newEnv func(dryRun bool) (*operation.Env, error)) error {
 	if os.Geteuid() != 0 {
 		return errors.New("the helper is started by DAST itself and needs root")
 	}
 	Uninterrupted()
-	resp := serve(in, reg, newEnv)
-	return json.NewEncoder(out).Encode(resp)
+	reply := func(r Response) error { return json.NewEncoder(out).Encode(r) }
+	r, raw, err := read(in)
+	if err != nil {
+		return reply(Response{Error: err.Error()})
+	}
+	if r.Action == ActionExecute && !detached {
+		cmd := exec.Command("/proc/self/exe", HelperArg, DetachedArg)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(raw), out, os.Stderr
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		return cmd.Run()
+	}
+	env, err := newEnv(r.DryRun)
+	if err != nil {
+		return reply(Response{Error: err.Error()})
+	}
+	return reply(Handle(context.Background(), env, reg, r))
 }
 
 // Uninterrupted prepares a privileged process. It finishes what it started even
@@ -108,23 +129,15 @@ func Uninterrupted() {
 	syscall.Umask(0o022)
 }
 
-func serve(in io.Reader, reg operation.Registry, newEnv func(bool) (*operation.Env, error)) Response {
-	b, err := io.ReadAll(io.LimitReader(in, maxRequest+1))
-	if err == nil && len(b) > maxRequest {
+func read(in io.Reader) (r Request, raw []byte, err error) {
+	raw, err = io.ReadAll(io.LimitReader(in, maxRequest+1))
+	if err == nil && len(raw) > maxRequest {
 		err = errors.New("request is too large")
 	}
-	if err != nil {
-		return Response{Error: err.Error()}
+	if err == nil {
+		r, err = operation.Decode[Request](raw)
 	}
-	r, err := operation.Decode[Request](b)
-	if err != nil {
-		return Response{Error: err.Error()}
-	}
-	env, err := newEnv(r.DryRun)
-	if err != nil {
-		return Response{Error: err.Error()}
-	}
-	return Handle(context.Background(), env, reg, r)
+	return r, raw, err
 }
 
 // ErrNoSudo explains what to do when elevation is impossible.
@@ -133,8 +146,12 @@ var ErrNoSudo = errors.New("this needs administrator rights, and sudo is not ins
 
 // Client sends requests to the helper.
 type Client struct {
-	// Local handles requests in this process. It is set when running as root.
+	// Local handles requests in this process. It is set when running as root
+	// and for dry runs.
 	Local func(context.Context, Request) Response
+	// Root is set when running as root. Changes then also go to a helper, but
+	// without sudo, so that they survive the end of the interface.
+	Root bool
 	// Suspend gives the terminal to sudo while f runs.
 	Suspend func(f func())
 	Runner  execx.Runner
@@ -143,7 +160,7 @@ type Client struct {
 // Call runs one request with root rights.
 func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 	r.Version = buildinfo.Version
-	if c.Local != nil {
+	if c.Local != nil && !(c.Root && r.Action == ActionExecute) {
 		if !r.Live {
 			return result(c.Local(ctx, r))
 		}
@@ -151,13 +168,18 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 		c.Suspend(func() { resp = c.Local(ctx, r) })
 		return result(resp)
 	}
-	sudo, err := c.Runner.Look("sudo")
-	if err != nil {
-		return Response{}, ErrNoSudo
-	}
 	self, err := trustedSelf()
 	if err != nil {
 		return Response{}, err
+	}
+	argv := []string{self, HelperArg}
+	if !c.Root {
+		sudo, err := c.Runner.Look("sudo")
+		if err != nil {
+			return Response{}, ErrNoSudo
+		}
+		// sudo asks for the password on the terminal; DAST never sees it.
+		argv = append([]string{sudo, "-p", "[sudo] password for %p: ", "--"}, argv...)
 	}
 	in, err := json.Marshal(r)
 	if err != nil {
@@ -170,15 +192,16 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGQUIT)
 		defer signal.Stop(sig)
-		fmt.Fprintln(os.Stderr, "DAST needs administrator rights for:", r.Operation)
-		// sudo asks for the password on the terminal; DAST never sees it.
-		cmd := exec.CommandContext(ctx, sudo, "-p", "[sudo] password for %p: ", "--", self, HelperArg)
+		if !c.Root {
+			fmt.Fprintln(os.Stderr, "DAST needs administrator rights for:", r.Operation)
+		}
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &out, os.Stderr
 		err = cmd.Run()
 	})
 	var resp Response
 	if jerr := json.Unmarshal(out.Bytes(), &resp); jerr != nil {
-		if err != nil {
+		if err != nil && !c.Root {
 			return Response{}, fmt.Errorf("administrator rights were not granted (sudo: %v); nothing was changed", err)
 		}
 		return Response{}, errors.New("the privileged helper gave no valid answer; check the DAST log and the affected files")

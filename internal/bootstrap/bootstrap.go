@@ -26,7 +26,6 @@ import (
 	"github.com/germanloera/dast/internal/fsx"
 	"github.com/germanloera/dast/internal/logging"
 	"github.com/germanloera/dast/internal/operation"
-	"github.com/germanloera/dast/internal/operation/builtin"
 	"github.com/germanloera/dast/internal/permissions"
 	"github.com/germanloera/dast/internal/ui"
 	"github.com/germanloera/dast/internal/ui/text"
@@ -132,8 +131,8 @@ func systemEnv(dryRun bool, level slog.Level, actor string) (*operation.Env, err
 }
 
 // Helper runs the privileged helper.
-func Helper() error {
-	return permissions.Serve(os.Stdin, os.Stdout, builtin.Registry(), func(dryRun bool) (*operation.Env, error) {
+func Helper(detached bool) error {
+	return permissions.Serve(os.Stdin, os.Stdout, detached, Registry(), func(dryRun bool) (*operation.Env, error) {
 		// Only the system-wide settings count here: the user's are untrusted.
 		c, _ := config.Load(fsx.New("/"), "")
 		return systemEnv(dryRun, atMostInfo(c.LogLevel), actor())
@@ -209,7 +208,7 @@ func Run(o Options) error {
 		front = f
 	}
 	a.UI = front
-	a.Client = &permissions.Client{Runner: execx.System{}, Suspend: front.Suspend}
+	a.Client = &permissions.Client{Runner: execx.System{}, Suspend: front.Suspend, Root: root && !o.DryRun}
 	if root {
 		syscall.Umask(0o022) // tools started later inherit it; own files have explicit modes
 	}
