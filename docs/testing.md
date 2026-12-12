@@ -45,6 +45,7 @@ To try DAST by hand without risk, use `dast --dry-run`.
 | root account | After locking, `su`, console and SSH refuse root, while `sudo` and cron work |
 | key deployment | DAST's keys, with and without passphrase, open a real OpenSSH server in the same machine. A changed host key stops everything, and other entries stay. |
 | brute force | Attacks from separate addresses are blocked, over IPv4 and IPv6, and the blocks expire. They survive flushed rules, a crash and a restart of the computer. The protection works beside ufw, firewalld, iptables and Fail2ban without changing their rules. A logged-in administrator is never blocked, forged messages are ignored, and removal leaves nothing behind. |
+| without systemd | On Debian 13 with sysvinit, services can be controlled, and the brute force protection blocks, expires, survives restarts and can be removed |
 | serial console | Both interfaces work at a serial login |
 
 "Failed verify" uses the small program in `tests/vm/faultop`, because no real operation fails that step on demand. It uses the same engine but is not part of DAST.
@@ -56,7 +57,7 @@ The check for changed files skips places the system writes to by itself, such as
 - **ARM64:** the program is built but has never been run.
 - **Linux Mint, LMDE, MX Linux, Debian testing and unstable:** only with file trees written by hand, not on running systems.
 - **Pop!_OS, elementary OS, Zorin OS, Kali Linux:** not at all.
-- **Services without systemd:** only with a simulated system, not on a running one. This includes the init script of the brute force protection, which has never been run.
+- **Without systemd:** only services and the brute force protection were tried on a running system, Debian 13 changed to sysvinit. MX Linux itself was not.
 - **Attacks from very many addresses:** blocking single addresses only slows them down.
 - **Key deployment between two computers:** tested only against a server in the same machine.
 - **Most software patterns:** 14 of 16 are planned by APT but not installed. On other distributions, some packages may be missing; DAST then shows that.

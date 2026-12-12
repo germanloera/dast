@@ -46,7 +46,7 @@ race: ## needs a C compiler
 	@if command -v gcc >/dev/null; then CGO_ENABLED=1 $(GO) test -mod=vendor -race ./...; else echo "race: skipped, no C compiler"; fi
 
 test-vm: amd64 ## system-modifying tests in disposable QEMU VMs
-	$(GO) test -mod=vendor -tags vmtest -count=1 -v -timeout 40m ./tests/vm
+	$(GO) test -mod=vendor -tags vmtest -count=1 -v -timeout 80m ./tests/vm
 
 clean:
 	rm -rf build

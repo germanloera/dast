@@ -62,12 +62,12 @@ func (m *machine) blocked() string {
 func (m *machine) reboot() {
 	m.t.Helper()
 	old := m.sh("root", "cat /proc/sys/kernel/random/boot_id")
-	_, _ = m.try("root", "systemctl reboot")
+	_, _ = m.try("root", "systemctl reboot || reboot")
 	for end := time.Now().Add(4 * time.Minute); time.Now().Before(end); time.Sleep(2 * time.Second) {
 		// A connection opened during the shutdown would wait for minutes.
 		out, err := exec.Command("timeout", append([]string{"10", "ssh"}, append(m.sshArgs("root"), "cat /proc/sys/kernel/random/boot_id")...)...).Output()
 		if err == nil && string(out) != old {
-			_, _ = m.try("root", "systemctl is-system-running --wait")
+			_, _ = m.try("root", "systemctl is-system-running --wait || sleep 10")
 			return
 		}
 	}

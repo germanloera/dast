@@ -110,7 +110,9 @@ start() {
 		--bounding-set=-all,+net_admin --no-new-privs $DAEMON ` + Arg + `
 }
 stop() {
-	start-stop-daemon --stop --quiet --oknodo --retry TERM/15/KILL/5 --remove-pidfile --pidfile $PIDFILE
+	start-stop-daemon --stop --quiet --oknodo --retry TERM/15/KILL/5 --remove-pidfile --pidfile $PIDFILE || return
+	rm -f /run/dast-guard/control.sock
+	[ ! -d /run/dast-guard ] || rmdir /run/dast-guard
 }
 case "$1" in
 start) log_daemon_msg "Starting $NAME"; start; log_end_msg $? ;;
