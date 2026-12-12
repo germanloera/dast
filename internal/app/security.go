@@ -9,6 +9,7 @@ func init() {
 	Security = []Module{
 		{"Root Account", (*App).rootAccount},
 		{"SSH Server", (*App).sshServer},
+		{"SSH Keys", (*App).keys},
 	}
 }
 

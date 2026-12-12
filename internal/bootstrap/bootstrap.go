@@ -106,6 +106,14 @@ func userDir(env, fallback string) string {
 	return filepath.Join(home, fallback, "dast")
 }
 
+// home is the home directory of the person, or "".
+func home() string {
+	if h, err := os.UserHomeDir(); err == nil && filepath.IsAbs(h) {
+		return filepath.Clean(h)
+	}
+	return ""
+}
+
 // UserConfig returns the path of the user's settings file, or "".
 func UserConfig() string {
 	if d := userDir("XDG_CONFIG_HOME", ".config"); d != "" {
@@ -205,7 +213,7 @@ func login() string {
 // Run starts the interface.
 func Run(o Options) error {
 	root := os.Geteuid() == 0
-	a := &app.App{Host: detection.NewHost(), UserPath: UserConfig(), User: login(), Root: root, DryRun: o.DryRun, Log: logging.Discard()}
+	a := &app.App{Host: detection.NewHost(), UserPath: UserConfig(), User: login(), Home: home(), Root: root, DryRun: o.DryRun, Log: logging.Discard()}
 	a.Config, a.Warnings = config.Load(a.Host.FS, a.UserPath)
 
 	a.UserLog = SystemLog

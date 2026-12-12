@@ -32,6 +32,7 @@ type App struct {
 	Log      *slog.Logger
 	UserLog  string // host path of this user's log
 	User     string // login name
+	Home     string // home directory, "" if unknown
 	Root     bool
 	DryRun   bool
 	Warnings []string
