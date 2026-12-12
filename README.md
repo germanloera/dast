@@ -2,13 +2,18 @@
 
 DAST is a system administration tool for Debian, Ubuntu and their derivatives, inspired by openSUSE's YaST. It is one static executable that runs in any terminal: locally, over SSH or on a serial console. It needs no runtime, interpreter or extra library.
 
-**This is an early version.** It contains the core that later modules build on. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
+**This is an early version.** It covers the daily administration of a computer. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
 
 ## What works today
 
 | Area | What you can do |
 |---|---|
+| Dashboard | See load, memory, disks, updates and services on one screen, with alerts that lead to the right place |
 | System Overview | See distribution, hardware, storage, network, ports, services, packages, firewall, containers, virtualization, Cockpit, accounts, desktops and security facts. Reads only. |
+| Software & Packages | Search, install, remove, purge, update and repair packages. Manage repositories with their keys, and version rules. |
+| Software Patterns | Install groups of software such as Office, Development, Docker or Virtualization. Make, import and export your own. |
+| Users & Groups | Create, change, lock and delete users and groups; passwords, expiry, administrator rights, sudo rules for single commands |
+| Services | Start, stop, restart, enable and disable services; see dependencies and logs |
 | Backup & Restore | Back up files from `/etc`, see what a restore would change, and restore |
 | DAST Logs | Read and filter what DAST recorded |
 | Settings | Change DAST's own settings for all users |
@@ -32,6 +37,17 @@ Start it as a normal user. DAST asks for your password through `sudo` only when 
 | `--dry-run` | Show plans without changing anything |
 | `--version` | Print the version |
 
+Long lists can be filtered: type `/` and part of a name.
+
+### Good to know
+
+- **Updates cannot be undone.** Repositories rarely keep old versions. DAST says so before each change that has no way back.
+- **If an installation fails,** DAST removes the packages it added, but never their configuration or data.
+- **A lost connection does not stop a change.** DAST finishes it, checks it and writes the result to the log.
+- **Your own account and the last working administrator are protected** from being deleted, locked or stripped of rights.
+- **DAST does not refresh package lists by itself.** The dashboard shows how old they are.
+- **Backups made before account changes contain password hashes.** Only root can read them.
+
 DAST switches to numbered menus by itself if the terminal cannot show the full-screen interface. Set `NO_COLOR=1` to turn colors off.
 
 ### Requirements
@@ -40,13 +56,16 @@ DAST switches to numbered menus by itself if the terminal cannot show the full-s
 - Debian, Ubuntu or a derivative. Elsewhere the overview works, but DAST reports the system as unsupported.
 - `sudo` for changes as a normal user, or a root login
 
-Other system tools (`systemctl`, `loginctl`, `getent`, `nft`, `iptables`) are used if present. If one is missing, the affected entry says so.
+Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journalctl`, `nft` and others) are used if present. If one is missing, the affected entry says so.
 
 ### Files
 
 | Path | Content |
 |---|---|
 | `/etc/dast/config.json` | Settings for all users |
+| `/etc/dast/patterns` | Your own software patterns |
+| `/etc/apt/keyrings` | Keys of repositories you add |
+| `/etc/sudoers.d/dast-*` | Sudo rules made with DAST |
 | `~/.config/dast/config.json` | Your own settings, which take precedence. Create it by hand. |
 | `/var/lib/dast/backups` | Backups, readable only by root |
 | `/var/log/dast/dast.log` | Every change made with administrator rights |
@@ -80,10 +99,9 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 2 | Dashboard, APT and repositories, software patterns, users, services |
 | 3 | Root and SSH policies, SSH keys, brute force protection, firewall integration |
 | 4 | SFTP and SCP transfers |
-| 5 | Desktop environments and display managers |
+| 5 | Desktop environments and display managers, with their software pattern |
 | 6 | Network, Wi-Fi, firewall rules, hardware drivers, storage |
 | 7 | Docker |
 | 8 | KVM, QEMU and libvirt |

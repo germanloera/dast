@@ -8,6 +8,10 @@
 - backups: damage, file type changes, secrets, attributes
 - requests to the helper, with malformed, unknown and oversized input
 - detection on file trees for Debian stable, testing and unstable, Ubuntu LTS, Linux Mint, LMDE and MX Linux with sysvinit
+- simulations, package names, source files and keys; key fingerprints are compared with GnuPG if it is installed
+- software patterns, including damaged and hostile files
+- the rules that protect accounts, and a search for the password in everything an account change writes
+- services on simulated systemd and sysvinit systems
 - the screens in both interfaces, from menu to finished change
 
 To try DAST by hand without risk, use `dast --dry-run`.
@@ -26,6 +30,13 @@ To try DAST by hand without risk, use `dast --dry-run`.
 | no sudo rights, sudo missing | DAST explains the problem and changes nothing |
 | failed apply, failed verify | The previous state comes back |
 | helper | Bad requests are refused, as is a program file anyone can modify |
+| packages | Install, upgrade, remove, purge and cleanup work; a changed configuration file survives; package scripts see the same umask and signals as with plain `apt-get`; essential packages are refused |
+| interrupted packages | A failing package is removed again without touching earlier data; a broken installation is noticed and repaired; DAST waits for another package manager and then gives up cleanly |
+| repositories | A signed repository works. A wrong or missing key or an unreachable server brings the old files back. An unrelated broken repository does not matter. |
+| lost connection | An installation is finished, checked and logged after the SSH connection is cut, as a sudo user and as root |
+| patterns | All 16 can be planned with their optional packages. Two are really installed and removed, one of them Docker with its service. |
+| accounts | Real logins work, or are refused after locking and expiry; a sudo rule allows exactly one command; the last administrator is protected; a failed creation leaves nothing behind |
+| services | Every action and its undo; a service that fails after its start; a faulty SSH configuration; the warning for SSH; the dashboard alert |
 | serial console | Both interfaces work at a serial login |
 
 "Failed verify" uses the small program in `tests/vm/faultop`, because no real operation fails that step on demand. It uses the same engine but is not part of DAST.
@@ -37,4 +48,8 @@ The check for changed files skips places the system writes to by itself, such as
 - **ARM64:** the program is built but has never been run.
 - **Linux Mint, LMDE, MX Linux, Debian testing and unstable:** only with file trees written by hand, not on running systems.
 - **Pop!_OS, elementary OS, Zorin OS, Kali Linux:** not at all.
-- **Desktops, Docker, libvirt and Cockpit:** the test machines have none of them. Detection of desktops and libvirt was compared by hand on one Debian 13 desktop.
+- **Services without systemd:** only with a simulated system, not on a running one.
+- **Most software patterns:** 14 of 16 are planned by APT but not installed. On other distributions, some packages may be missing; DAST then shows that.
+- **Steam:** offered only if 32-bit packages are enabled, which the test machines do not have.
+- **Distribution upgrades:** DAST does not offer them.
+- **Desktops, libvirt and Cockpit:** the test machines have none of them. Detection of desktops and libvirt was compared by hand on one Debian 13 desktop.

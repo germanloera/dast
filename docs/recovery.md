@@ -33,6 +33,42 @@ chmod 644 /etc/fstab
 
 The manifest stores the mode as a decimal number: 420 is 0644, 416 is 0640, 384 is 0600. On a rescue system, mount the disk first and put its mount point in front of the paths.
 
+## An installation was interrupted
+
+Open **Software & Packages** and choose **Repair**. By hand, as root:
+
+```sh
+dpkg --configure -a
+apt-get --fix-broken install
+```
+
+If a package script keeps failing, its message is in `/var/log/apt/term.log`.
+
+## A repository breaks updates
+
+DAST puts the old file back if a change it made does not work. For other repositories, open **Repositories** and disable the one named in the message. By hand, move its file out of `/etc/apt/sources.list.d` and run `apt-get update`.
+
+## Nobody can log in or use sudo
+
+DAST keeps at least one working administrator, but other programs do not. Start the computer in recovery mode, or from a rescue system, and get a root shell. Then:
+
+```sh
+mount -o remount,rw /
+usermod -aG sudo NAME          # administrator rights
+passwd NAME                    # new password
+usermod -U -e '' NAME          # remove a lock
+```
+
+If a file in `/etc/sudoers.d` is damaged, `visudo -c` names it. To go back to the accounts before a change by DAST, restore `/etc/passwd`, `/etc/shadow`, `/etc/group` and `/etc/gshadow` together from the backup "before users...", as described above.
+
+## The connection was lost during a change
+
+DAST finishes the change anyway. Log in again and look at the last entries in **DAST Logs** or `/var/log/dast/dast.log`.
+
+## "Partly done"
+
+The change failed and has no way back, for example an update. The message lists what was completed and what is missing. For packages, use **Repair**. For a service that did not restart, look at its log in **Services**.
+
 ## "Failed - action needed"
 
 The change failed and could not be undone completely, for example because the disk is full or a file is immutable (`lsattr` shows `i`). Remove the cause, then restore the backup named in the message. `/var/log/dast/dast.log` has the details.

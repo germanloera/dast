@@ -71,7 +71,7 @@ func expect(t *testing.T, out string, want ...string) {
 }
 
 func TestEverySectionInTextMode(t *testing.T) {
-	lines := []string{"1"}
+	lines := []string{menu("System Overview")}
 	for _, n := range strings.Fields("1 2 3 4 5 6 7 8 9 10 11 12 13 14 15") {
 		lines = append(lines, n, "") // open, then Enter to go back
 	}

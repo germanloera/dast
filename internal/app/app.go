@@ -45,17 +45,23 @@ type Module struct {
 	Run   func(*App)
 }
 
-// Modules is the main menu in order.
-var Modules = []Module{
-	{"System Overview", (*App).overview},
-	{"Software & Packages", (*App).software},
-	{"Software Patterns", (*App).patterns},
-	{"Users & Groups", (*App).users},
-	{"Services", (*App).services},
-	{"Backup & Restore", (*App).backups},
-	{"DAST Logs", (*App).logs},
-	{"Settings", (*App).settings},
-	{"About", (*App).about},
+// Modules is the main menu in order. It is filled in by init, because the
+// dashboard leads to the other modules.
+var Modules []Module
+
+func init() {
+	Modules = []Module{
+		{"Dashboard", (*App).dashboard},
+		{"System Overview", (*App).overview},
+		{"Software & Packages", (*App).software},
+		{"Software Patterns", (*App).patterns},
+		{"Users & Groups", (*App).users},
+		{"Services", (*App).services},
+		{"Backup & Restore", (*App).backups},
+		{"DAST Logs", (*App).logs},
+		{"Settings", (*App).settings},
+		{"About", (*App).about},
+	}
 }
 
 // Main shows the main menu until the user leaves.
