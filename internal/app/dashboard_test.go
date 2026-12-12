@@ -62,3 +62,24 @@ func TestFacts(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectionAlerts(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct{ server, passwords, service, want string }{
+		{"running", "yes (default)", "not installed", "nothing limits"},
+		{"starts on demand", "yes", "fail2ban installed, not running", "nothing limits"},
+		{"running", "no", "not installed", ""},
+		{"running", "", "not installed", ""}, // not readable
+		{"stopped", "yes", "not installed", ""},
+		{"running", "yes", "fail2ban running", ""},
+		{"running", "yes", "DAST protection running, fail2ban running", ""},
+		{"running", "yes", "DAST protection installed, not running", "DAST protection installed, not running"},
+		{"running", "no", "DAST protection not working", "DAST protection not working"},
+	} {
+		r := &detection.Report{Security: detection.Security{SSHServer: c.server, SSHSettings: map[string]string{"passwordauthentication": c.passwords}, BruteForceService: c.service}}
+		got := labels(alerts(r, updateInfo{lists: now}, now))
+		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}

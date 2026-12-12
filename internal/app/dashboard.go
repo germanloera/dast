@@ -86,6 +86,15 @@ func alerts(r *detection.Report, u updateInfo, now time.Time) (out []tile) {
 	case len(active) == 0 && len(unknown) > 0:
 		add(openSection("firewall"), "it is not known whether the firewall is active (%s)", strings.Join(unknown, ", "))
 	}
+	s := r.Security
+	protected := strings.Contains(strings.ReplaceAll(s.BruteForceService, "not running", ""), " running")
+	open := s.SSHServer == "running" || s.SSHServer == "starts on demand"
+	switch {
+	case strings.HasPrefix(s.BruteForceService, "DAST protection") && !protected:
+		add((*App).guard, "%s", s.BruteForceService)
+	case open && !protected && strings.HasPrefix(s.SSHSettings["passwordauthentication"], "yes"):
+		add((*App).guard, "SSH accepts passwords, and nothing limits how often they can be guessed")
+	}
 	if u.err == nil && !u.lists.IsZero() && now.Sub(u.lists) > staleLists {
 		add((*App).software, "the package lists are %d days old; updates may be missing", int(now.Sub(u.lists).Hours())/24)
 	}
@@ -176,6 +185,7 @@ func facts(r *detection.Report, u updateInfo) []tile {
 		{"Updates", upd, (*App).updates},
 		{"Services", state("services", fmt.Sprintf("%d active, %d failed", r.Services.Count("active"), r.Services.Count("failed"))), (*App).services},
 		{"Firewall", state("firewall", none(fw)), openSection("firewall")},
+		{"SSH protection", state("security", r.Security.BruteForceService), (*App).guard},
 		{"Containers", state("containers", none(ctr)), openSection("containers")},
 		{"Virtualization", state("virtualization", r.Virtualization.CPU+"; libvirt "+r.Virtualization.Libvirt), openSection("virtualization")},
 		{"Cockpit", state("cockpit", cockpit), openSection("cockpit")},

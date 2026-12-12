@@ -11,6 +11,7 @@ func init() {
 		{"SSH Server", (*App).sshServer},
 		{"SSH Keys", (*App).keys},
 		{"Servers", (*App).servers},
+		{"Brute Force Protection", (*App).guard},
 	}
 }
 

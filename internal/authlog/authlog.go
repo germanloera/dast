@@ -35,8 +35,8 @@ var (
 	acceptedRE = regexp.MustCompile(`^Accepted ([a-z/-]+) for (\S+) from (\S+) port [0-9]+ ssh2(?:: \S+ (SHA256:[A-Za-z0-9+/]+))?$`)
 )
 
-// stamp parses the time formats of journalctl and of the usual text logs.
-func stamp(s string, now time.Time) (time.Time, bool) {
+// Stamp parses the time formats of journalctl and of the usual text logs.
+func Stamp(s string, now time.Time) (time.Time, bool) {
 	if f, err := strconv.ParseFloat(s, 64); err == nil {
 		return time.UnixMicro(int64(f * 1e6)), true
 	}
@@ -64,7 +64,7 @@ func parse(text string, now time.Time) (out []Login) {
 		if a == nil {
 			continue
 		}
-		t, ok := stamp(m[1], now)
+		t, ok := Stamp(m[1], now)
 		if _, err := netip.ParseAddr(a[3]); err == nil && ok {
 			out = append(out, Login{Time: t, User: a[2], Addr: a[3], Fingerprint: a[4]})
 		}

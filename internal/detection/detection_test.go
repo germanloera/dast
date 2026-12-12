@@ -129,6 +129,15 @@ func TestSysvinit(t *testing.T) {
 	}
 }
 
+func TestSettingsOfTheRunningServer(t *testing.T) {
+	r := run(t, fixtures.Host(fixtures.Build(t, fixtures.Base, fixtures.Distributions["mx-sysvinit"]), map[string]string{
+		"sshd -T": "port 22\nport 2022\npermitrootlogin without-password\npubkeyauthentication yes\npasswordauthentication no\nx11forwarding yes\n"}))
+	s := r.Security.SSHSettings
+	if len(s) != 4 || s["port"] != "22 2022" || s["permitrootlogin"] != "prohibit-password" || s["passwordauthentication"] != "no" {
+		t.Errorf("%+v", s)
+	}
+}
+
 func TestEmptySystem(t *testing.T) {
 	r := run(t, fixtures.Host(t.TempDir(), nil))
 	if len(r.Checks) != 14 {

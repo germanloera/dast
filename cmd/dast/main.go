@@ -16,6 +16,7 @@ import (
 	"github.com/germanloera/dast/internal/config"
 	"github.com/germanloera/dast/internal/detection"
 	"github.com/germanloera/dast/internal/fsx"
+	"github.com/germanloera/dast/internal/guard"
 	"github.com/germanloera/dast/internal/permissions"
 )
 
@@ -32,6 +33,9 @@ func run(args []string) error {
 			return bootstrap.Trial(args[2])
 		}
 		return bootstrap.Helper(len(args) == 2 && args[1] == permissions.DetachedArg)
+	}
+	if len(args) == 1 && args[0] == guard.Arg {
+		return guard.Run()
 	}
 	fl := flag.NewFlagSet("dast", flag.ExitOnError)
 	version := fl.Bool("version", false, "print version information and exit")

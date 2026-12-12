@@ -6,6 +6,9 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	"github.com/germanloera/dast/internal/execx"
+	"github.com/germanloera/dast/internal/guard"
 )
 
 // Security collects basic facts. It is not an audit and gives no rating.
@@ -40,13 +43,16 @@ func probeSecurity(ctx context.Context, h *Host) (Security, Check) {
 		} else if note != "" {
 			s.SSHServer = "installed, state unknown"
 		}
+		// Defaults of OpenSSH as packaged by Debian and Ubuntu.
+		defaults := map[string]string{"permitrootlogin": "prohibit-password", "passwordauthentication": "yes", "pubkeyauthentication": "yes", "port": "22"}
 		set := map[string]string{}
-		if err := h.sshSettings("/etc/ssh/sshd_config", set, 0); err != nil {
+		if s.SSHSettings = h.effectiveSSH(ctx, defaults); s.SSHSettings != nil {
+			c.note("SSH settings are those of the SSH server itself; rules for single users or networks may differ")
+		} else if err := h.sshSettings("/etc/ssh/sshd_config", set, 0); err != nil {
 			c.fail("sshd_config", err)
 		} else {
 			s.SSHSettings = map[string]string{}
-			// Defaults of OpenSSH as packaged by Debian and Ubuntu.
-			for k, def := range map[string]string{"permitrootlogin": "prohibit-password", "passwordauthentication": "yes", "pubkeyauthentication": "yes", "port": "22"} {
+			for k, def := range defaults {
 				if v, ok := set[k]; ok {
 					s.SSHSettings[k] = v
 				} else {
@@ -93,9 +99,18 @@ func probeSecurity(ctx context.Context, h *Host) (Security, Check) {
 			}
 		}
 	}
-	if u := units["fail2ban"]; u.Active {
+	if g, err := guard.Ask(h.FS); err == nil && g.Active {
+		s.BruteForceService = "DAST protection running"
+	} else if err == nil {
+		s.BruteForceService = "DAST protection not working"
+	} else if h.FS.Exists(guard.Program) {
+		s.BruteForceService = "DAST protection installed, not running"
+	}
+	if u := units["fail2ban"]; u.Active && s.BruteForceService == "DAST protection running" {
+		s.BruteForceService += ", fail2ban running"
+	} else if u.Active {
 		s.BruteForceService = "fail2ban running"
-	} else if u.Installed {
+	} else if u.Installed && s.BruteForceService == "not installed" {
 		s.BruteForceService = "fail2ban installed, not running"
 	}
 	return s, c
@@ -137,4 +152,31 @@ func (h *Host) sshSettings(p string, set map[string]string, depth int) error {
 		}
 	}
 	return nil
+}
+
+// effectiveSSH asks the server for its settings. It answers only to root, and
+// returns nil if it does not answer.
+func (h *Host) effectiveSSH(ctx context.Context, keys map[string]string) map[string]string {
+	r, err := h.Run.Run(ctx, execx.Cmd{Name: "sshd", Args: []string{"-T"}})
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, l := range strings.Split(r.Stdout, "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(l), " ")
+		if _, ok := keys[k]; !ok {
+			continue
+		}
+		if v == "without-password" { // the old name of the same value
+			v = "prohibit-password"
+		}
+		if out[k] != "" { // several ports
+			v = out[k] + " " + v
+		}
+		out[k] = v
+	}
+	if len(out) < len(keys) {
+		return nil
+	}
+	return out
 }
