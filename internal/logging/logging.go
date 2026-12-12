@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -92,6 +93,13 @@ func NewHandler(w io.Writer, level slog.Level) slog.Handler {
 func Open(host string, level slog.Level) (*slog.Logger, io.Closer, error) {
 	if err := os.MkdirAll(filepath.Dir(host), 0o700); err != nil {
 		return nil, nil, err
+	}
+	// /var/log is writable for a system group on some distributions, so make
+	// sure the directory is really ours and not a planted link.
+	if st, err := os.Lstat(filepath.Dir(host)); err != nil {
+		return nil, nil, err
+	} else if sys, ok := st.Sys().(*syscall.Stat_t); !ok || !st.IsDir() || int(sys.Uid) != os.Geteuid() {
+		return nil, nil, fmt.Errorf("refusing to log to %s: the directory belongs to another user or is a link", filepath.Dir(host))
 	}
 	if st, err := os.Lstat(host); err == nil && st.Mode().IsRegular() && st.Size() > rotateAt {
 		if err := os.Rename(host, host+".1"); err != nil {

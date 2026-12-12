@@ -274,7 +274,8 @@ func (f FS) WriteSymlink(p, target string, uid, gid int) error {
 	return syncDir(f.Host(dir))
 }
 
-// Remove deletes a file or link, never a directory. A missing file is fine.
+// Remove deletes a file, a link or an empty directory. It is never recursive,
+// and a missing path is fine.
 func (f FS) Remove(p string) error {
 	if err := f.CheckTrusted(filepath.Dir(p)); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -283,6 +284,9 @@ func (f FS) Remove(p string) error {
 		return err
 	}
 	err := unix.Unlink(f.Host(p))
+	if err == unix.EISDIR {
+		err = unix.Rmdir(f.Host(p))
+	}
 	if err != nil && err != unix.ENOENT {
 		return &fs.PathError{Op: "remove", Path: p, Err: err}
 	}

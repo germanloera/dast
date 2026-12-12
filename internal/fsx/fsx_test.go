@@ -99,8 +99,9 @@ func TestReadFileRejectsSpecialFiles(t *testing.T) {
 
 func TestRemoveIsNotRecursive(t *testing.T) {
 	f := newFS(t)
+	f.WriteAtomic("/etc/a", nil, meta(0o600))
 	if err := f.Remove("/etc"); err == nil {
-		t.Fatal("removed a directory")
+		t.Fatal("removed a directory with content")
 	}
 	if err := f.Remove("/etc/none"); err != nil {
 		t.Fatal(err)
