@@ -1,0 +1,205 @@
+// Package execx runs native system tools without a shell.
+package execx
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// SearchPath is fixed: the caller's PATH is never trusted.
+var SearchPath = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+
+const (
+	defaultTimeout = 15 * time.Second
+	maxOutput      = 8 << 20
+)
+
+// ErrMissingTool reports that a native utility is not installed.
+type ErrMissingTool struct{ Name string }
+
+func (e *ErrMissingTool) Error() string {
+	return fmt.Sprintf("required system tool %q is not installed", e.Name)
+}
+
+// IsMissing reports whether err is caused by a missing tool.
+func IsMissing(err error) bool {
+	var m *ErrMissingTool
+	return errors.As(err, &m)
+}
+
+// ExitError reports a tool that ran and failed.
+type ExitError struct {
+	Name   string
+	Code   int
+	Stderr string
+}
+
+func (e *ExitError) Error() string {
+	msg := strings.TrimSpace(e.Stderr)
+	if msg == "" {
+		msg = "no error output"
+	}
+	return fmt.Sprintf("%s exited with status %d: %s", e.Name, e.Code, msg)
+}
+
+// Cmd is a command with separate arguments. Name must be a bare tool name.
+type Cmd struct {
+	Name    string
+	Args    []string
+	Stdin   []byte
+	Timeout time.Duration
+}
+
+// Result is the captured output of a command.
+type Result struct {
+	Stdout    string
+	Stderr    string
+	Code      int
+	Truncated bool
+}
+
+// Runner locates and runs tools. Tests substitute a Fake.
+type Runner interface {
+	Look(name string) (string, error)
+	Run(ctx context.Context, c Cmd) (Result, error)
+}
+
+// System is the Runner for the real machine.
+type System struct{}
+
+// Look finds a tool in SearchPath.
+func (System) Look(name string) (string, error) {
+	if name == "" || strings.ContainsRune(name, '/') {
+		return "", fmt.Errorf("invalid tool name %q", name)
+	}
+	for _, d := range SearchPath {
+		p := filepath.Join(d, name)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", &ErrMissingTool{Name: name}
+}
+
+// Run executes c and returns its output. A non-zero exit is an *ExitError.
+func (s System) Run(ctx context.Context, c Cmd) (Result, error) {
+	path, err := s.Look(c.Name)
+	if err != nil {
+		return Result{}, err
+	}
+	if c.Timeout <= 0 {
+		c.Timeout = defaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+
+	var stdout, stderr capped
+	cmd := exec.CommandContext(ctx, path, c.Args...)
+	cmd.Env = []string{
+		"PATH=" + strings.Join(SearchPath, ":"),
+		"LC_ALL=C", "LANG=C", "TERM=dumb", "PAGER=cat", "SYSTEMD_PAGER=cat",
+	}
+	cmd.Dir = "/"
+	cmd.Stdin = bytes.NewReader(c.Stdin)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Own process group, so that a timeout also ends any children.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
+
+	err = cmd.Run()
+	res := Result{Stdout: stdout.String(), Stderr: stderr.String(), Truncated: stdout.over || stderr.over}
+	if ctx.Err() != nil {
+		res.Code = -1
+		return res, fmt.Errorf("%s: %w", c.Name, ctx.Err())
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		res.Code = ee.ExitCode()
+		return res, &ExitError{Name: c.Name, Code: res.Code, Stderr: res.Stderr}
+	}
+	if err != nil {
+		return res, fmt.Errorf("%s: %w", c.Name, err)
+	}
+	return res, nil
+}
+
+// capped keeps the first maxOutput bytes and discards the rest.
+type capped struct {
+	bytes.Buffer
+	over bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := maxOutput - c.Len(); room < len(p) {
+		c.over = true
+		if room > 0 {
+			c.Buffer.Write(p[:room])
+		}
+		return len(p), nil
+	}
+	return c.Buffer.Write(p)
+}
+
+// ReadFrom hides bytes.Buffer.ReadFrom, which would bypass the cap.
+func (c *capped) ReadFrom(r io.Reader) (int64, error) {
+	var total int64
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(buf)
+		total += int64(n)
+		_, _ = c.Write(buf[:n])
+		if err == io.EOF {
+			return total, nil
+		}
+		if err != nil {
+			return total, err
+		}
+	}
+}
+
+// Fake is a Runner for tests. Keys are "name arg1 arg2".
+type Fake struct {
+	Out   map[string]string
+	Err   map[string]error
+	Tools map[string]bool
+	Calls []string
+}
+
+// Look succeeds for any tool that has a canned answer or is listed in Tools.
+func (f *Fake) Look(name string) (string, error) {
+	if f.Tools[name] {
+		return "/usr/bin/" + name, nil
+	}
+	for k := range f.Out {
+		if k == name || strings.HasPrefix(k, name+" ") {
+			return "/usr/bin/" + name, nil
+		}
+	}
+	return "", &ErrMissingTool{Name: name}
+}
+
+// Run returns the canned answer for c.
+func (f *Fake) Run(_ context.Context, c Cmd) (Result, error) {
+	key := strings.Join(append([]string{c.Name}, c.Args...), " ")
+	f.Calls = append(f.Calls, key)
+	if err := f.Err[key]; err != nil {
+		return Result{Stdout: f.Out[key], Code: 1}, err
+	}
+	if out, ok := f.Out[key]; ok {
+		return Result{Stdout: out}, nil
+	}
+	if _, err := f.Look(c.Name); err != nil {
+		return Result{}, err
+	}
+	return Result{Code: 1}, &ExitError{Name: c.Name, Code: 1, Stderr: "no canned answer for " + key}
+}

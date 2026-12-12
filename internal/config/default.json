@@ -1,0 +1,6 @@
+{
+  "interface": "auto",
+  "color": true,
+  "probe_timeout_seconds": 8,
+  "log_level": "info"
+}
