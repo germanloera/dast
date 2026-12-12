@@ -382,7 +382,7 @@ func (s Store) List() ([]Listed, error) {
 
 // Restore puts every entry back, including owner, mode and attributes. Files
 // created since the backup are left alone, except those recorded as absent. It
-// returns the paths it finished even if it fails part way.
+// returns the paths it changed even if it fails part way.
 func (s Store) Restore(id string) (done []string, err error) {
 	m, err := s.Verify(id) // all or nothing: check everything before writing
 	if err != nil {
@@ -401,6 +401,13 @@ func (s Store) Restore(id string) (done []string, err error) {
 		}
 	}
 	for _, e := range ordered {
+		// Leave files alone that are already right. A rollback then also works
+		// when the file that caused the failure cannot be written at all.
+		if what, err := s.compare(e); err != nil {
+			return done, fmt.Errorf("restore %s: %w", e.Path, err)
+		} else if what == "" {
+			continue
+		}
 		switch e.Kind {
 		case Absent:
 			err = s.FS.Remove(e.Path)
