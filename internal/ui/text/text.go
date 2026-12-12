@@ -86,25 +86,23 @@ func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int,
 		if intro != "" {
 			fmt.Fprintln(f.out, ui.Clean(intro))
 		}
-		w, shown, matches := 0, map[int]bool{}, 0
+		shown, matches := map[int]bool{}, 0
+		var visible []ui.Item
 		for n, i := range items {
 			if !i.Match(filter) {
 				continue
 			}
 			if matches++; matches <= maxListed {
 				shown[n] = true
-				w = max(w, len([]rune(i.Label)))
+				visible = append(visible, i)
 			}
 		}
+		w := ui.LabelWidth(visible)
 		for n, i := range items {
 			if !shown[n] {
 				continue
 			}
-			line := fmt.Sprintf("%3d. %s", n+1, ui.Clean(i.Label))
-			if i.Detail != "" {
-				line += strings.Repeat(" ", w-len([]rune(i.Label))) + "  " + ui.Clean(i.Detail)
-			}
-			fmt.Fprintln(f.out, line)
+			fmt.Fprintf(f.out, "%3d. %s\n", n+1, i.Row(w, false))
 		}
 		if filter != "" {
 			fmt.Fprintf(f.out, "Filter %q: %d of %d entries. Enter / alone to show all.\n", ui.Clean(filter), matches, len(items))

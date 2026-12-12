@@ -2,7 +2,6 @@
 package tui
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -134,10 +133,7 @@ func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int,
 	}
 	n := present(f, hint, func(answer func(int)) tview.Primitive {
 		l := f.list(title)
-		w := 0
-		for _, i := range items {
-			w = max(w, tview.TaggedStringWidth(tview.Escape(i.Label)))
-		}
+		w := ui.LabelWidth(items)
 		fill := func(filter string) {
 			l.Clear()
 			for k, i := range items {
@@ -148,7 +144,7 @@ func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int,
 				if n := l.GetItemCount(); n < 9 {
 					key = rune('1' + n)
 				}
-				l.AddItem(fmt.Sprintf("%-*s  %s", w, ui.Clean(i.Label), ui.Clean(i.Detail)), "", key, func() { answer(k) })
+				l.AddItem(i.Row(w, true), "", key, func() { answer(k) })
 			}
 			l.AddItem(back, "", '0', func() { answer(-1) })
 		}
@@ -198,16 +194,13 @@ func (f *Frontend) Checklist(title, intro string, items []ui.Item, on []bool) ([
 	on = slices.Clone(on)
 	ok := present(f, "Up/Down select   Space switch   Enter continue   Esc cancel", func(answer func(bool)) tview.Primitive {
 		l := f.list(title)
-		w := 0
-		for _, i := range items {
-			w = max(w, tview.TaggedStringWidth(tview.Escape(i.Label)))
-		}
+		w := ui.LabelWidth(items)
 		label := func(k int) string {
 			mark := "[ ]"
 			if on[k] {
 				mark = "[x]"
 			}
-			return fmt.Sprintf("%s %-*s  %s", mark, w, ui.Clean(items[k].Label), ui.Clean(items[k].Detail))
+			return mark + " " + items[k].Row(w, true)
 		}
 		for k := range items {
 			l.AddItem(label(k), "", 0, nil)
