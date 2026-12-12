@@ -31,6 +31,7 @@ type App struct {
 	Client   *permissions.Client
 	Log      *slog.Logger
 	UserLog  string // host path of this user's log
+	User     string // login name
 	Root     bool
 	DryRun   bool
 	Warnings []string
@@ -57,6 +58,7 @@ func init() {
 		{"Software Patterns", (*App).patterns},
 		{"Users & Groups", (*App).users},
 		{"Services", (*App).services},
+		{"Security & SSH", (*App).security},
 		{"Backup & Restore", (*App).backups},
 		{"DAST Logs", (*App).logs},
 		{"Settings", (*App).settings},
@@ -73,6 +75,7 @@ func (a *App) Main() {
 		a.message("Please note", a.Warnings...)
 	}
 	a.detect()
+	a.waiting()
 	for {
 		if a.stale {
 			a.detect()
@@ -199,6 +202,9 @@ func (a *App) change(id, action string, params any) (*operation.Outcome, bool) {
 		return nil, false
 	}
 	a.UI.Show(outcomeDocument(*resp.Outcome))
+	if t := resp.Outcome.Trial; t != nil {
+		return resp.Outcome, a.trial(t)
+	}
 	return resp.Outcome, resp.Outcome.Status == operation.Done
 }
 
@@ -253,6 +259,9 @@ func outcomeDocument(o operation.Outcome) ui.Document {
 	title, text := "Done", "The change was made and checked."
 	switch o.Status {
 	case operation.Done:
+		if o.Trial != nil {
+			title, text = "Done - please confirm", "The change was made and checked, but it returns by itself unless you confirm it on the next screen."
+		}
 	case operation.Nothing:
 		title, text = "Nothing to do", "The system already has the requested state."
 	case operation.Refused, operation.Failed:

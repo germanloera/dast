@@ -143,6 +143,8 @@ func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int,
 				key := rune(0)
 				if n := l.GetItemCount(); n < 9 {
 					key = rune('1' + n)
+				} else if !long {
+					key = rune('a' + n - 9)
 				}
 				l.AddItem(i.Row(w, true), "", key, func() { answer(k) })
 			}

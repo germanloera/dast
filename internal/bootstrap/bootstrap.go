@@ -2,11 +2,13 @@
 package bootstrap
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"os/user"
 	"path/filepath"
@@ -127,7 +129,43 @@ func systemEnv(dryRun bool, level slog.Level, actor string) (*operation.Env, err
 	}
 	env.Log = log.With("version", buildinfo.Version)
 	env.Progress = os.Stderr
+	env.Watch = func(id string) error { return watch(env, id) }
 	return env, nil
+}
+
+// watch starts the process that takes back an unconfirmed change. With systemd
+// it becomes a unit, which no end of a login session can stop.
+func watch(env *operation.Env, id string) error {
+	self, err := permissions.TrustedSelf()
+	if err != nil {
+		return err
+	}
+	if env.FS.Exists("/run/systemd/system") {
+		_, err := env.Run.Run(context.Background(), execx.Cmd{Name: "systemd-run", Args: []string{"--quiet", "--collect", "--unit=dast-trial-" + id,
+			"--description=DAST: take back a change that is not confirmed", "--property=Type=exec", "--", self, permissions.HelperArg, permissions.TrialArg, id}})
+		return err
+	}
+	cmd := exec.Command(self, permissions.HelperArg, permissions.TrialArg, id)
+	cmd.Dir = "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
+// Trial is the process started by watch.
+func Trial(id string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("this part of DAST is started by DAST itself and needs root")
+	}
+	permissions.Uninterrupted()
+	env, err := systemEnv(false, slog.LevelInfo, "automatic return")
+	if err != nil {
+		return err
+	}
+	env.Progress = nil
+	return operation.Watch(context.Background(), env, Registry(), id)
 }
 
 // Helper runs the privileged helper.
@@ -167,7 +205,7 @@ func login() string {
 // Run starts the interface.
 func Run(o Options) error {
 	root := os.Geteuid() == 0
-	a := &app.App{Host: detection.NewHost(), UserPath: UserConfig(), Root: root, DryRun: o.DryRun, Log: logging.Discard()}
+	a := &app.App{Host: detection.NewHost(), UserPath: UserConfig(), User: login(), Root: root, DryRun: o.DryRun, Log: logging.Discard()}
 	a.Config, a.Warnings = config.Load(a.Host.FS, a.UserPath)
 
 	a.UserLog = SystemLog

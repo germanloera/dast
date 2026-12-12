@@ -36,6 +36,7 @@ func TestMachines(t *testing.T) {
 				{"detection", detection}, {"dry run", dryRun}, {"root", asRoot}, {"sudo user", sudoUser}, {"full screen", fullScreen},
 				{"no sudo rights", noRights}, {"failed apply", failedApply}, {"failed verify", failedVerify}, {"helper", helper},
 				{"packages", packageLife}, {"interrupted packages", packageTrouble}, {"repositories", repositories}, {"lost connection", lostConnection}, {"patterns", softwarePatterns}, {"accounts", accounts}, {"services", serviceControl},
+				{"ssh policies", sshPolicies},
 				{"serial console", serialConsole}, {"sudo missing", sudoMissing}, // last: removes sudo
 			} {
 				t.Run(s.name, func(t *testing.T) {
@@ -355,4 +356,14 @@ func sudoMissing(t *testing.T, m *machine) {
 	x.expect("sudo is not installed")
 	x.stop()
 	has(t, m.sh("alice", "dast --report"), "sudo, or running DAST as root")
+}
+
+// security returns the number of a module in the security menu.
+func security(label string) int {
+	for i, m := range app.Security {
+		if m.Label == label {
+			return i + 1
+		}
+	}
+	panic("no module " + label)
 }

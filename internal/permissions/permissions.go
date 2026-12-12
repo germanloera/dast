@@ -31,6 +31,10 @@ const HelperArg = "__helper"
 // DetachedArg follows HelperArg in the process that carries out a change.
 const DetachedArg = "detached"
 
+// TrialArg and a trial ID follow HelperArg in the process that takes back a
+// change which is not confirmed in time.
+const TrialArg = "trial"
+
 const maxRequest = 1 << 20
 
 // Actions a request may ask for.
@@ -79,7 +83,7 @@ func Handle(ctx context.Context, env *operation.Env, reg operation.Registry, r R
 		}
 		return Response{Level: op.Level(), Plan: &p}
 	case ActionExecute:
-		o := operation.Execute(ctx, env, op, r.Confirm)
+		o := operation.Execute(ctx, env, op, r.Confirm.WithParams(r.Params))
 		return Response{Level: op.Level(), Outcome: &o}
 	}
 	return fail(fmt.Errorf("unknown action %q", r.Action))
@@ -168,7 +172,7 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 		c.Suspend(func() { resp = c.Local(ctx, r) })
 		return result(resp)
 	}
-	self, err := trustedSelf()
+	self, err := TrustedSelf()
 	if err != nil {
 		return Response{}, err
 	}
@@ -216,9 +220,9 @@ func result(r Response) (Response, error) {
 	return r, nil
 }
 
-// trustedSelf returns the path of this program, unless any user could have
+// TrustedSelf returns the path of this program, unless any user could have
 // replaced it. os.Executable is used because /proc/self/exe would name sudo.
-func trustedSelf() (string, error) {
+func TrustedSelf() (string, error) {
 	p, err := os.Executable()
 	if err != nil {
 		return "", err

@@ -204,6 +204,15 @@ func (d *DB) GroupsOf(name string) []string {
 	return out
 }
 
+// AllGroupsOf also includes the primary group.
+func (d *DB) AllGroupsOf(name string) []string {
+	out := d.GroupsOf(name)
+	if u := d.User(name); u != nil {
+		out = append(out, d.primary(u))
+	}
+	return out
+}
+
 func (d *DB) primary(u *User) string {
 	for _, g := range d.Groups {
 		if g.GID == u.GID {
@@ -238,13 +247,14 @@ func day(t time.Time) int { return int(t.Unix() / 86400) }
 // Expired reports whether the account no longer accepts logins.
 func (u User) Expired(now time.Time) bool { return u.ExpiresOn >= 0 && u.ExpiresOn <= day(now) }
 
-func noLogin(shell string) bool {
+// NoLogin reports whether a shell only refuses logins.
+func NoLogin(shell string) bool {
 	return slices.Contains([]string{"nologin", "false", "true", "sync"}, path.Base(shell))
 }
 
-// canAdminister reports whether a user can log in and use sudo now.
-func (d *DB) canAdminister(u User, now time.Time) bool {
-	if !d.IsAdmin(u.Name) || u.Expired(now) || noLogin(u.Shell) {
+// CanAdminister reports whether a user can log in and use sudo now.
+func (d *DB) CanAdminister(u User, now time.Time) bool {
+	if !d.IsAdmin(u.Name) || u.Expired(now) || NoLogin(u.Shell) {
 		return false
 	}
 	if u.Password == PasswordSet {
@@ -270,7 +280,7 @@ func (d *DB) keepAdmin(after *DB, now time.Time) error {
 	}
 	count := func(x *DB) (n int) {
 		for _, u := range x.Users {
-			if x.canAdminister(u, now) {
+			if x.CanAdminister(u, now) {
 				n++
 			}
 		}

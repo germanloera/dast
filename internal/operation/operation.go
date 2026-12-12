@@ -60,6 +60,8 @@ type Env struct {
 	DryRun  bool
 	// Progress shows the output of long-running tools. It may be nil.
 	Progress io.Writer
+	// Watch starts the process that ends a trial. See Trial.
+	Watch func(id string) error
 }
 
 // FileChange is one file an operation will change.
@@ -92,6 +94,10 @@ type Plan struct {
 	// NoUndo says why the change cannot be reversed. If it fails, the engine
 	// reports what was done instead of rolling back.
 	NoUndo string `json:"no_undo,omitempty"`
+	// Trial, if set, is how long the change waits for a second confirmation
+	// before it is taken back. Rollback must then work on a new operation,
+	// from its parameters and the backup alone.
+	Trial time.Duration `json:"trial,omitempty"`
 	// Phrase must be typed to confirm a destructive operation.
 	Phrase string `json:"phrase,omitempty"`
 	// State fingerprints what the plan was based on, so that a change made
@@ -146,7 +152,12 @@ type Reporter interface {
 type Confirmation struct {
 	Digest string `json:"digest"`
 	Typed  string `json:"typed,omitempty"`
+	// params of the operation are kept for a trial.
+	params []byte
 }
+
+// WithParams returns c for an operation that was made from params.
+func (c Confirmation) WithParams(params []byte) Confirmation { c.params = params; return c }
 
 // Status summarises an Outcome.
 type Status string
@@ -179,6 +190,8 @@ type Outcome struct {
 	Missing   []string        `json:"missing,omitempty"`
 	Error     string          `json:"error,omitempty"`
 	Data      json.RawMessage `json:"data,omitempty"`
+	// Trial is set if the change still has to be confirmed.
+	Trial *Trial `json:"trial,omitempty"`
 }
 
 func (o *Outcome) step(name string, err error) bool {
@@ -244,6 +257,13 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 		return refuse(err)
 	}
 	defer unlock()
+	_, ending := op.(*endTrial)
+	if t, err := PendingTrial(env.FS); !ending && (err != nil || t != nil) {
+		if err == nil {
+			err = fmt.Errorf("%q still waits for your confirmation; keep it or take it back first", t.Summary)
+		}
+		return refuse(err)
+	}
 
 	if len(plan.Files) > 0 {
 		roots := make([]string, len(plan.Files))
@@ -258,6 +278,14 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 		}
 		o.BackupID = m.ID
 	}
+	var trial *Trial
+	if plan.Trial > 0 {
+		trial, err = arm(env, op, plan, c.params, o.BackupID)
+		if !o.step("prepare the automatic return", err) {
+			o.Status = Failed
+			return o
+		}
+	}
 	log.Info("operation started", "level", op.Level().String(), "summary", plan.Summary, "backup", o.BackupID)
 
 	// From here on the operation finishes or rolls back; it is not cancelled.
@@ -265,8 +293,8 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 	ok := o.step("apply", guard(func() error { return op.Apply(ctx, env) })) &&
 		o.step("verify", guard(func() error { return op.Verify(ctx, env) }))
 	if ok {
-		o.Status = Done
-		log.Info("operation completed", "backup", o.BackupID)
+		o.Status, o.Trial = Done, trial
+		log.Info("operation completed", "backup", o.BackupID, "waits_for_confirmation", trial != nil)
 		return finish(o, op)
 	}
 	if plan.NoUndo != "" {
@@ -290,6 +318,9 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 		if diff, err = env.Backups.Diff(o.BackupID); err == nil && len(diff) > 0 {
 			err = fmt.Errorf("%d files still differ from the backup, first %s", len(diff), diff[0].Path)
 		}
+	}
+	if err == nil && trial != nil {
+		err = env.FS.Remove(TrialPath)
 	}
 	if o.step("roll back", err) {
 		o.Status = RolledBack

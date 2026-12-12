@@ -492,7 +492,7 @@ func modify(x ModifyParams) spec {
 			change("login shell", u.Shell, x.Shell)
 			args = append(args, "-s", x.Shell)
 			n.Shell = x.Shell
-			if noLogin(x.Shell) {
+			if NoLogin(x.Shell) {
 				if err := notSelf(env, x.Name); err != nil {
 					return nil, err
 				}

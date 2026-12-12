@@ -109,7 +109,8 @@ func fetch(t *testing.T, img image) string {
 
 type machine struct {
 	t      *testing.T
-	port   string
+	port   string // the machine's own SSH server
+	admin  string // a second server for the test itself, once it runs
 	key    string
 	serial string
 }
@@ -150,16 +151,23 @@ func boot(t *testing.T, img image) *machine {
 	run(t, "genisoimage", "-quiet", "-output", seed, "-volid", "cidata", "-joliet", "-rock", filepath.Join(dir, "user-data"), filepath.Join(dir, "meta-data"))
 	run(t, "qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, disk, "10G")
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	admin := ""
+	var held []net.Listener // both at once, so that the numbers differ
+	for _, p := range []*string{&m.port, &admin} {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, *p, _ = net.SplitHostPort(l.Addr().String())
+		held = append(held, l)
 	}
-	_, m.port, _ = net.SplitHostPort(l.Addr().String())
-	l.Close()
+	for _, l := range held {
+		l.Close()
+	}
 	var log bytes.Buffer
 	cmd := exec.Command("qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", "1536", "-smp", "2", "-display", "none", "-monitor", "none",
 		"-drive", "file="+disk+",if=virtio", "-drive", "file="+seed+",if=virtio,format=raw,readonly=on",
-		"-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:"+m.port+"-:22", "-device", "virtio-net-pci,netdev=n0",
+		"-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:"+m.port+"-:22,hostfwd=tcp:127.0.0.1:"+admin+"-:2222", "-device", "virtio-net-pci,netdev=n0",
 		"-serial", "unix:"+m.serial+",server=on,wait=off")
 	cmd.Stderr = &log
 	if err := cmd.Start(); err != nil {
@@ -173,11 +181,50 @@ func boot(t *testing.T, img image) *machine {
 			t.Fatalf("machine did not start: %v %s %s", err, out, log.String())
 		}
 	}
+	// Tests change the real server and lock root out of it, so they use one of
+	// their own. It writes no log, because DAST looks for earlier logins there.
+	m.sh("root", `cat > /root/harness.conf <<'EOF'
+Port 2222
+PidFile none
+UsePAM yes
+LogLevel QUIET
+PasswordAuthentication no
+PermitRootLogin prohibit-password
+Subsystem sftp internal-sftp
+EOF
+cat > /etc/systemd/system/harness.service <<'EOF'
+[Service]
+ExecStartPre=/bin/mkdir -p /run/sshd
+ExecStart=/usr/sbin/sshd -D -f /root/harness.conf
+KillMode=process
+Restart=always
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload; systemctl enable --now harness 2>&1`)
+	m.admin = admin
+	for i := 0; ; i++ {
+		out, err := m.try("root", "true")
+		if err == nil {
+			break
+		} else if i == 30 {
+			t.Fatalf("the test's own SSH server does not answer: %v %s", err, out)
+		}
+		time.Sleep(time.Second)
+	}
 	return m
 }
 
 func (m *machine) sshArgs(user string, extra ...string) []string {
-	return append([]string{"-F", "none", "-i", m.key, "-p", m.port, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
+	port := m.port
+	if user == "root" && m.admin != "" {
+		port = m.admin
+	}
+	return m.sshPort(port, user, extra...)
+}
+
+func (m *machine) sshPort(port, user string, extra ...string) []string {
+	return append([]string{"-F", "none", "-i", m.key, "-p", port, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
 		// The machine was created a moment ago and has no known key.
 		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "ConnectTimeout=5"},
 		append(extra, user+"@127.0.0.1")...)
@@ -186,6 +233,12 @@ func (m *machine) sshArgs(user string, extra ...string) []string {
 func (m *machine) try(user, script string) (string, error) {
 	out, err := exec.Command("ssh", append(m.sshArgs(user), script)...).CombinedOutput()
 	return string(out), err
+}
+
+// login tries the machine's own server and returns what the client says.
+func (m *machine) login(user string, extra ...string) (string, bool) {
+	out, err := exec.Command("ssh", append(m.sshPort(m.port, user, extra...), "echo logged-in")...).CombinedOutput()
+	return string(out), err == nil && strings.Contains(string(out), "logged-in")
 }
 
 // sh runs a script that must succeed.
@@ -361,6 +414,32 @@ func (x *terminal) see(s string) {
 	for end := time.Now().Add(30 * time.Second); !strings.Contains(x.screen(), s); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			x.t.Fatalf("the screen does not show %q:\n%s", s, x.screen())
+		}
+	}
+}
+
+// page waits for s and leafs through long documents on the way.
+func (x *terminal) page(s string) {
+	x.t.Helper()
+	const more = "-- Enter for more"
+	for end := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		x.mu.Lock()
+		rest := x.buf.String()[x.pos:]
+		i, j := strings.Index(rest, s), strings.Index(rest, more)
+		switch {
+		case i >= 0 && (j < 0 || i < j):
+			x.pos += i + len(s)
+		case j >= 0:
+			x.pos += j + len(more)
+		}
+		x.mu.Unlock()
+		if i >= 0 && (j < 0 || i < j) {
+			return
+		}
+		if j >= 0 {
+			x.send("\r")
+		} else if time.Now().After(end) {
+			x.t.Fatalf("did not see %q in:\n%q", s, rest)
 		}
 	}
 }

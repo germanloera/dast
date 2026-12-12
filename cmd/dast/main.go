@@ -28,6 +28,9 @@ func main() {
 
 func run(args []string) error {
 	if len(args) > 0 && args[0] == permissions.HelperArg {
+		if len(args) == 3 && args[1] == permissions.TrialArg {
+			return bootstrap.Trial(args[2])
+		}
 		return bootstrap.Helper(len(args) == 2 && args[1] == permissions.DetachedArg)
 	}
 	fl := flag.NewFlagSet("dast", flag.ExitOnError)

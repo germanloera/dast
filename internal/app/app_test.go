@@ -99,6 +99,12 @@ func TestBackupThenRestoreInTextMode(t *testing.T) {
 	}
 }
 
+// menuKey is the shortcut in the full-screen interface.
+func menuKey(label string) rune {
+	n, _ := strconv.Atoi(menu(label))
+	return rune("123456789abcdefgh"[n-1])
+}
+
 func TestSettingsAndEndOfInput(t *testing.T) {
 	a, out := newText(t, false, menu("Settings"), "text", "", "500", "5", "", "yes", "", "") // input ends in a menu
 	expect(t, script(t, a, out), "Not accepted: enter a whole number from 1 to 60", "Please confirm", "Done")
@@ -147,7 +153,7 @@ func TestFullScreen(t *testing.T) {
 	key := func(k tcell.Key, r rune) { scr.InjectKey(k, r, tcell.ModNone) }
 
 	wait("System Overview")
-	key(tcell.KeyRune, rune(menu("Settings")[0]))
+	key(tcell.KeyRune, menuKey("Settings"))
 	wait("Settings for all users")
 	for range 4 {
 		key(tcell.KeyTab, 0)
@@ -160,7 +166,7 @@ func TestFullScreen(t *testing.T) {
 	if a.Host.FS.Exists("/etc/dast") {
 		t.Fatal("saved without confirmation")
 	}
-	key(tcell.KeyRune, rune(menu("Settings")[0]))
+	key(tcell.KeyRune, menuKey("Settings"))
 	wait("Settings for all users")
 	for range 4 {
 		key(tcell.KeyTab, 0)
