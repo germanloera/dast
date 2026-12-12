@@ -6,7 +6,7 @@
 |---|---|
 | `cmd/dast` | Command line |
 | `internal/bootstrap` | Choose the interface, open logs, start the helper or the screens |
-| `internal/app` | Menus and screens. Never writes files or runs commands itself. |
+| `internal/app` | Menus and screens. Changes to the system go through operations; keys, servers and exports are files of the user. |
 | `internal/ui` | Screen model, with the renderers `ui/tui` and `ui/text` |
 | `internal/detection` | Read-only probes |
 | `internal/compatibility` | What the distribution supports and through which component |
@@ -14,8 +14,13 @@
 | `internal/operation/builtin` | The operations of the core |
 | `internal/packages` | APT queries, package transactions, repositories, version rules. `sources` parses source files, `pgpkey` reads keys. |
 | `internal/patterns`, `data/patterns` | Software patterns and their definitions |
-| `internal/users` | Users, groups, sudo rules |
+| `internal/users` | Users, groups, sudo rules, the root account |
 | `internal/services` | Services through systemd or init scripts |
+| `internal/sshd` | Rules of the SSH server, and who can log in with them |
+| `internal/sshkeys` | The user's keys and `authorized_keys` |
+| `internal/remote` | SSH client: identity of servers, login, key deployment, saved servers |
+| `internal/guard` | Brute force protection: the service and its operations |
+| `internal/authlog` | Successful logins from the journal or log files |
 | `internal/permissions` | The privileged helper and its client |
 | `internal/backup` | Backup storage |
 | `internal/fsx`, `internal/execx` | Safe file writes; running tools without a shell |
@@ -40,6 +45,10 @@
 The engine enforces these rules, not the individual operation.
 
 Some changes have no way back, such as an upgrade. Their plan says so. If one fails, nothing is rolled back. The result is "partly done" and lists what was completed and what was not.
+
+### Changes that could lock you out
+
+The plan of such a change has a time limit, 5 minutes for SSH rules. Before the change, the engine starts a separate process that waits. If nobody confirms in time, it restores the backup. While it waits, other changes are refused. If the computer restarts in that time, the new rules stay.
 
 ## Administrator rights
 
@@ -76,6 +85,29 @@ Someone who can already run programs as you can replace your copy of DAST, as wi
 - A locked account refuses passwords and SSH keys. Locking only the password would leave keys working.
 - Before a home directory is deleted, DAST checks that it belongs to the user, that no one else uses it and that nothing is mounted in it.
 - Sudo rules accept only programs that nobody but root can replace, and `visudo` checks them before and after.
+
+## SSH
+
+- DAST writes one file, `/etc/ssh/sshd_config.d/00-dast.conf`. OpenSSH uses the first value it finds, so this file comes before others. `sshd_config` itself is not edited.
+- The result is read back with `sshd -T`. If another file still decides a setting, the change is undone and that file is named.
+- DAST works out which administrators can log in before and after a change, and refuses rules that leave none.
+- The server is reloaded, not restarted, so open sessions stay.
+- Keys are handled with the rights of the user, without the helper. Private keys and passphrases are never shown or logged.
+- A server with an unknown key is trusted only after its fingerprint was confirmed. A changed key stops the connection. There is no option to skip this.
+
+## Brute force protection
+
+`dast-guard` runs a copy of DAST that belongs to root, as a user of its own. Its only special right is to change network rules.
+
+1. It reads the messages of the SSH server from the journal. The journal records which program wrote a message, so other programs cannot forge them. Without systemd it reads `/var/log/auth.log`, where local users can; the status screen says so.
+2. User names are chosen by the attacker. The address is therefore read from the end of a message, which the server writes.
+3. Addresses over the limit go into the nftables table `inet dast_guard`. The kernel ends each block by itself. IPv6 is blocked per /64.
+4. Every 5 seconds the service compares the table with its list and loads it again if something removed it. Other tables are never read for changes or touched.
+5. When the service stops, it removes the table.
+
+Never blocked are the computer itself, the exceptions, and addresses from which an administrator is logged in. Everybody may ask the service for its status over a local socket; everything else needs root. DAST calls the protection active only if the service answers and its table is loaded.
+
+Another service is added with a detector in `detect.go`, its source and its ports.
 
 ## Detection
 

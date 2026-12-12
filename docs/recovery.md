@@ -61,6 +61,38 @@ usermod -U -e '' NAME          # remove a lock
 
 If a file in `/etc/sudoers.d` is damaged, `visudo -c` names it. To go back to the accounts before a change by DAST, restore `/etc/passwd`, `/etc/shadow`, `/etc/group` and `/etc/gshadow` together from the backup "before users...", as described above.
 
+## Locked out of SSH
+
+A change to the SSH rules returns by itself after 5 minutes if nobody confirms it. Wait, then log in again.
+
+After that, log in at the computer itself or through your provider's console, and remove DAST's rules as root:
+
+```sh
+mv /etc/ssh/sshd_config.d/00-dast.conf /root/
+sshd -t && systemctl reload ssh
+```
+
+## An address is blocked
+
+Log in from another address, or at the computer itself. Open **Security & SSH**, **Brute Force Protection**, **Blocked addresses** and choose **Unblock**. Add the address to **Never blocked** so that it does not happen again.
+
+Without DAST, stopping the service ends all blocks at once:
+
+```sh
+systemctl stop dast-guard
+nft delete table inet dast_guard    # only if the service could not clean up
+```
+
+The blocks return when the service starts again, unless their time is over. `systemctl disable --now dast-guard` keeps it off.
+
+If an address still cannot connect, something else blocks it, for example Fail2ban (`fail2ban-client unban ADDRESS`) or the SSH server itself, which refuses addresses for a short time after failed logins.
+
+## The root password is locked
+
+Other administrators can still use `sudo`. To unlock it, open **Root Account** or run `sudo usermod -U root`.
+
+With a locked root password, recovery mode often offers no shell. Start from other media, mount the disk, and run `chroot /mnt passwd root`.
+
 ## The connection was lost during a change
 
 DAST finishes the change anyway. Log in again and look at the last entries in **DAST Logs** or `/var/log/dast/dast.log`.
@@ -83,4 +115,4 @@ DAST ignores a damaged settings file and says so at startup. To reset, delete `/
 
 ## Remove DAST
 
-Delete the program file. Settings, backups and logs stay in the places listed in the README until you delete them.
+First open **Brute Force Protection** and choose **Remove the protection**, if you use it: it has a service of its own. Then delete the program file. Settings, backups and logs stay in the places listed in the README until you delete them.
