@@ -10,6 +10,7 @@ import (
 
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/sshd"
+	"github.com/germanloera/dast/internal/users"
 )
 
 // pending returns the ID of the change that waits for an answer.
@@ -182,4 +183,91 @@ func sshPolicies(t *testing.T, m *machine) {
 		t.Error("bob cannot log in after the reset")
 	}
 	m.sh("root", "[ ! -e "+sshd.File+" ]")
+}
+
+func rootAccount(t *testing.T, m *machine) {
+	m.sh("root", "command -v cron >/dev/null || { apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -qq -y install cron; } 2>&1")
+	su := func(pw string) bool {
+		out, _ := m.try("bob", "echo '"+pw+"' | su root -c 'echo uid-$(id -u)' 2>&1")
+		return strings.Contains(out, "uid-0")
+	}
+	sudo := func() bool {
+		out, _ := m.try("alice", "echo '"+password+"' | sudo -S id -u 2>/dev/null")
+		return strings.TrimSpace(out) == "0"
+	}
+	hash := func() string { return m.sh("root", "grep ^root: /etc/shadow") }
+	before := hash()
+	if !su(password) || !sudo() {
+		t.Fatal("su or sudo does not work before the test")
+	}
+
+	m.sh("root", "usermod -L alice")
+	m.refused(users.RootLockID, users.RootLockParams{Locked: true}, "no other working administrator")
+	m.sh("root", "usermod -U alice; printf 'alice ALL=(ALL) !ALL\\n' > /etc/sudoers.d/zz; chmod 440 /etc/sudoers.d/zz")
+	m.refused(users.RootLockID, users.RootLockParams{Locked: true}, "no other working administrator")
+	m.sh("root", "rm /etc/sudoers.d/zz")
+
+	// "Disable Root Login" as a person uses it: SSH first, then the password.
+	x := m.interactive("alice", "xterm", "dast --text")
+	x.answer("Choice: ", menu("Security & SSH"))
+	x.answer("Choice: ", fmt.Sprint(security("Root Account")))
+	x.answer("[sudo] password for alice: ", password)
+	x.expect("Password: set.")
+	x.answer("Choice: ", "2")
+	x.expect("refuse root in the SSH server, then lock the password")
+	x.answer("Press Enter to go back: ", "")
+	x.page("Type yes to continue")
+	x.send("yes\r")
+	x.page("Press Enter to go back: ")
+	x.send("\r")
+	x.expect("Can you still log in?")
+	x.answer("Choice: ", "2")
+	x.expect("The change stays in place.")
+	x.answer("Press Enter to go back: ", "")
+	x.page(`type "LOCK root"`)
+	x.send("LOCK root\r")
+	x.page("The change was made and checked.")
+	x.page("Press Enter to go back: ")
+	x.send("\r")
+	x.expect("Password: locked. Through SSH: no.")
+	x.stop()
+
+	if su(password) {
+		t.Error("su still accepts the password")
+	}
+	if _, ok := m.login("root"); ok {
+		t.Error("root can log in through SSH")
+	}
+	c := m.console()
+	c.send("\r")
+	c.answer("login: ", "root")
+	c.answer("assword: ", password)
+	c.expect("ncorrect")
+	c.stop()
+	m.sh("root", "systemctl restart serial-getty@ttyS0") // a fresh prompt for the next test
+	if !sudo() {
+		t.Error("sudo no longer works")
+	}
+	if out := m.sh("alice", "echo '"+password+"' | sudo -S -i id -u 2>/dev/null"); !strings.Contains(out, "0") {
+		t.Errorf("sudo -i: %q", out)
+	}
+	m.sh("root", `rm -f /run/cron-ran; echo '* * * * * root touch /run/cron-ran' > /etc/cron.d/dast-test; systemctl start cron
+for i in $(seq 90); do [ -e /run/cron-ran ] && break; sleep 1; done; rm /etc/cron.d/dast-test; [ -e /run/cron-ran ]`)
+
+	m.want(users.RootLockID, users.RootLockParams{}, operation.Done)
+	if hash() != before || !su(password) {
+		t.Error("unlocking did not bring the old password back")
+	}
+	m.want(users.RootPasswordID, users.RootPasswordParams{Password: "another-Pass-1"}, operation.Done)
+	if su(password) || !su("another-Pass-1") {
+		t.Error("the new password is not in use")
+	}
+	for _, f := range []string{"/var/log/dast", "/root/helper.err"} {
+		if out, _ := m.try("root", "grep -rl another-Pass-1 "+f); out != "" {
+			t.Errorf("the password is in %s", out)
+		}
+	}
+	m.sh("root", "echo 'root:"+password+"' | chpasswd")
+	m.want(sshd.ChangeID, sshd.Params{Reset: true}, operation.Done)
+	m.keep()
 }

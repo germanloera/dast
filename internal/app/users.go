@@ -191,19 +191,24 @@ func (a *App) newPassword(title string, optional bool) (pw string, must, ok bool
 			return users.CheckPassword(s)
 		}
 	}
+	v, ok := a.secret(title, "Password", help, check, ui.Field{Label: "Must be changed at the next login", Value: "no", Options: []string{"no", "yes"}})
+	if !ok {
+		return "", false, false
+	}
+	return v[0], v[1] == "yes", true
+}
+
+// secret asks for something twice, without showing it, and for more fields.
+func (a *App) secret(title, label, help string, check func(string) error, more ...ui.Field) ([]string, bool) {
 	for {
-		v, ok := a.UI.Form(title, "", []ui.Field{
-			{Label: "Password", Secret: true, Help: help, Check: check},
-			{Label: "Repeat password", Secret: true},
-			{Label: "Must be changed at the next login", Value: "no", Options: []string{"no", "yes"}},
-		})
+		v, ok := a.UI.Form(title, "", append([]ui.Field{{Label: label, Secret: true, Help: help, Check: check}, {Label: "Repeat " + strings.ToLower(label), Secret: true}}, more...))
 		if !ok {
-			return "", false, false
+			return nil, false
 		}
 		if v[0] == v[1] {
-			return v[0], v[2] == "yes", true
+			return append(v[:1:1], v[2:]...), true
 		}
-		a.message("Not accepted", "The two passwords are different. Please type them again.")
+		a.message("Not accepted", "The two entries are different. Please type them again.")
 	}
 }
 
