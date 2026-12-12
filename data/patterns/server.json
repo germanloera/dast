@@ -1,0 +1,69 @@
+{
+  "id": "server",
+  "name": "Server",
+  "description": "Remote access and basics for a server",
+  "required": [
+    {
+      "any": [
+        "openssh-server"
+      ]
+    },
+    {
+      "any": [
+        "chrony",
+        "systemd-timesyncd"
+      ]
+    },
+    {
+      "any": [
+        "rsync"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "unattended-upgrades"
+      ]
+    },
+    {
+      "any": [
+        "needrestart"
+      ]
+    },
+    {
+      "any": [
+        "fail2ban"
+      ]
+    },
+    {
+      "any": [
+        "ufw"
+      ]
+    },
+    {
+      "any": [
+        "logrotate"
+      ]
+    },
+    {
+      "any": [
+        "nginx"
+      ]
+    },
+    {
+      "any": [
+        "tmux"
+      ]
+    }
+  ],
+  "warnings": [
+    "The SSH server starts immediately and accepts logins with the settings of the distribution."
+  ],
+  "check": {
+    "tools": [
+      "sshd",
+      "rsync"
+    ]
+  }
+}

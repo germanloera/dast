@@ -242,6 +242,10 @@ func TestAptError(t *testing.T) {
 	if !strings.Contains(e.Error(), "another program") {
 		t.Error(e)
 	}
+	e = aptError(&execx.ExitError{Name: "apt-get", Code: 100, Stderr: "E: Unable to satisfy dependencies. Reached two conflicting assignments:\n   1. a is selected\n   2. b Conflicts a\nW: y\n  z\n"})
+	if e.Error() != "Unable to satisfy dependencies. Reached two conflicting assignments: 1. a is selected 2. b Conflicts a" {
+		t.Error(e)
+	}
 	plain := errors.New("x")
 	if aptError(plain) != plain || aptError(nil) != nil {
 		t.Error("changed an unrelated error")
@@ -250,4 +254,21 @@ func TestAptError(t *testing.T) {
 
 func sourcesEntry(uri string) sources.Entry {
 	return sources.Entry{Types: []string{"deb"}, URIs: []string{uri}, Suites: []string{"stable"}, Components: []string{"main"}}
+}
+
+// Purging could delete data that was there before the installation.
+func TestRollbackNeverPurges(t *testing.T) {
+	env, fake := newEnv(t, map[string]string{"apt-cache policy -- tmux": policy("tmux", "(none)", "3"), "dpkg --remove -- tmux": "",
+		"apt-get -s -o Debug::NoLocking=1 --no-install-recommends install -- tmux": "Inst tmux (3 D [amd64])\n"})
+	op, _, err := plan(t, env, ChangeID, ChangeParams{Action: Install, Names: []string{"tmux"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.Out["dpkg-query -W -f "+dpkgFormat] = dpkgStatus + "tmux\tamd64\t3\tiF \tno\tno\toptional\t1\td\n"
+	if err := op.Rollback(context.Background(), env, ""); err != nil {
+		t.Fatal(err)
+	}
+	if c := fake.Calls(); c[len(c)-1] != "dpkg --remove -- tmux" {
+		t.Error(c)
+	}
 }

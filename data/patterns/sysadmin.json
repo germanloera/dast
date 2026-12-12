@@ -1,0 +1,97 @@
+{
+  "id": "sysadmin",
+  "name": "System Administration",
+  "description": "Everyday tools for administrators",
+  "required": [
+    {
+      "any": [
+        "htop"
+      ]
+    },
+    {
+      "any": [
+        "tmux"
+      ]
+    },
+    {
+      "any": [
+        "rsync"
+      ]
+    },
+    {
+      "any": [
+        "curl"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "ncdu"
+      ]
+    },
+    {
+      "any": [
+        "smartmontools"
+      ]
+    },
+    {
+      "any": [
+        "sysstat"
+      ]
+    },
+    {
+      "any": [
+        "lsof"
+      ]
+    },
+    {
+      "any": [
+        "strace"
+      ]
+    },
+    {
+      "any": [
+        "iotop-c",
+        "iotop"
+      ]
+    },
+    {
+      "any": [
+        "lm-sensors"
+      ]
+    },
+    {
+      "any": [
+        "nvme-cli"
+      ]
+    },
+    {
+      "any": [
+        "parted"
+      ]
+    },
+    {
+      "any": [
+        "gdisk"
+      ]
+    },
+    {
+      "any": [
+        "etckeeper"
+      ]
+    },
+    {
+      "any": [
+        "jq"
+      ]
+    }
+  ],
+  "check": {
+    "tools": [
+      "htop",
+      "tmux",
+      "rsync"
+    ]
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "id": "games",
+  "name": "Games",
+  "description": "Free games and tools to play",
+  "required": [
+    {
+      "any": [
+        "0ad",
+        "supertuxkart"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "supertuxkart"
+      ]
+    },
+    {
+      "any": [
+        "supertux"
+      ]
+    },
+    {
+      "any": [
+        "wesnoth"
+      ]
+    },
+    {
+      "any": [
+        "openttd"
+      ]
+    },
+    {
+      "any": [
+        "frozen-bubble"
+      ]
+    },
+    {
+      "any": [
+        "minetest",
+        "luanti"
+      ]
+    },
+    {
+      "any": [
+        "gamemode"
+      ]
+    },
+    {
+      "any": [
+        "mangohud"
+      ]
+    },
+    {
+      "any": [
+        "lutris"
+      ]
+    },
+    {
+      "any": [
+        "steam-installer"
+      ],
+      "foreign_architecture": "i386"
+    }
+  ],
+  "warnings": [
+    "Steam needs 32-bit packages and the component contrib or multiverse. It is offered only if both are set up already."
+  ]
+}

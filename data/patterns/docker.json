@@ -1,0 +1,47 @@
+{
+  "id": "docker",
+  "name": "Docker",
+  "description": "Docker containers from the distribution's archive",
+  "required": [
+    {
+      "any": [
+        "docker.io"
+      ]
+    },
+    {
+      "any": [
+        "docker-cli",
+        "docker.io"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "docker-compose",
+        "docker-compose-v2"
+      ]
+    },
+    {
+      "any": [
+        "docker-buildx"
+      ]
+    }
+  ],
+  "conflicts": [
+    "docker-ce",
+    "podman-docker"
+  ],
+  "warnings": [
+    "Members of the group \"docker\" have full control over this computer, like root. DAST adds nobody to that group.",
+    "Docker changes the packet filter. Published container ports can be reachable even if a firewall such as ufw blocks them."
+  ],
+  "check": {
+    "tools": [
+      "docker"
+    ],
+    "services": [
+      "docker.service"
+    ]
+  }
+}

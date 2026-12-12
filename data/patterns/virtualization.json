@@ -1,0 +1,84 @@
+{
+  "id": "virtualization",
+  "name": "Virtualization",
+  "description": "Virtual machines with KVM, QEMU and libvirt",
+  "required": [
+    {
+      "any": [
+        "qemu-system-x86",
+        "qemu-system-arm"
+      ]
+    },
+    {
+      "any": [
+        "qemu-utils"
+      ]
+    },
+    {
+      "any": [
+        "libvirt-daemon-system"
+      ]
+    },
+    {
+      "any": [
+        "libvirt-clients"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "virt-manager"
+      ]
+    },
+    {
+      "any": [
+        "virtinst"
+      ]
+    },
+    {
+      "any": [
+        "ovmf",
+        "qemu-efi-aarch64"
+      ]
+    },
+    {
+      "any": [
+        "swtpm"
+      ]
+    },
+    {
+      "any": [
+        "swtpm-tools"
+      ]
+    },
+    {
+      "any": [
+        "dnsmasq-base"
+      ]
+    },
+    {
+      "any": [
+        "virt-viewer"
+      ]
+    },
+    {
+      "any": [
+        "libguestfs-tools"
+      ]
+    }
+  ],
+  "requirements": {
+    "virtualization": true,
+    "memory_mib": 3500
+  },
+  "warnings": [
+    "Members of the group \"libvirt\" can control all virtual machines, which equals administrator rights. DAST adds nobody to that group."
+  ],
+  "check": {
+    "tools": [
+      "virsh",
+      "qemu-img"
+    ]
+  }
+}

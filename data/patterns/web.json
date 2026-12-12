@@ -1,0 +1,76 @@
+{
+  "id": "web",
+  "name": "Java and Web Development",
+  "description": "Java, Node.js and tools for web sites",
+  "required": [
+    {
+      "any": [
+        "default-jdk"
+      ]
+    },
+    {
+      "any": [
+        "nodejs"
+      ]
+    },
+    {
+      "any": [
+        "git"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "maven"
+      ]
+    },
+    {
+      "any": [
+        "gradle"
+      ]
+    },
+    {
+      "any": [
+        "npm"
+      ]
+    },
+    {
+      "any": [
+        "php-cli"
+      ]
+    },
+    {
+      "any": [
+        "composer"
+      ]
+    },
+    {
+      "any": [
+        "nginx"
+      ]
+    },
+    {
+      "any": [
+        "sqlite3"
+      ]
+    },
+    {
+      "any": [
+        "curl"
+      ]
+    },
+    {
+      "any": [
+        "jq"
+      ]
+    }
+  ],
+  "check": {
+    "tools": [
+      "java",
+      "node",
+      "git"
+    ]
+  }
+}

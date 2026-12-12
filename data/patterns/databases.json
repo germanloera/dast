@@ -1,0 +1,43 @@
+{
+  "id": "databases",
+  "name": "Databases",
+  "description": "Database servers and command line tools",
+  "required": [
+    {
+      "any": [
+        "postgresql"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "mariadb-server"
+      ]
+    },
+    {
+      "any": [
+        "redis-server",
+        "valkey-server"
+      ]
+    },
+    {
+      "any": [
+        "sqlite3"
+      ]
+    },
+    {
+      "any": [
+        "pgcli"
+      ]
+    }
+  ],
+  "warnings": [
+    "Database servers start immediately. They listen only on this computer unless you change that."
+  ],
+  "check": {
+    "tools": [
+      "psql"
+    ]
+  }
+}

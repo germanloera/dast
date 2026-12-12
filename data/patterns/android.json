@@ -1,0 +1,59 @@
+{
+  "id": "android",
+  "name": "Android",
+  "description": "Tools to work with Android devices and apps",
+  "required": [
+    {
+      "any": [
+        "adb"
+      ]
+    },
+    {
+      "any": [
+        "fastboot"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "sdkmanager",
+        "google-android-cmdline-tools-13.0-installer"
+      ]
+    },
+    {
+      "any": [
+        "default-jdk"
+      ]
+    },
+    {
+      "any": [
+        "gradle"
+      ]
+    },
+    {
+      "any": [
+        "scrcpy"
+      ]
+    },
+    {
+      "any": [
+        "android-sdk-platform-tools-common"
+      ]
+    },
+    {
+      "any": [
+        "apktool"
+      ]
+    }
+  ],
+  "warnings": [
+    "Android Studio and the SDK itself are not part of the Debian archives and are not installed."
+  ],
+  "check": {
+    "tools": [
+      "adb",
+      "fastboot"
+    ]
+  }
+}

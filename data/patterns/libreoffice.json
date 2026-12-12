@@ -1,0 +1,66 @@
+{
+  "id": "libreoffice",
+  "name": "LibreOffice",
+  "description": "The complete LibreOffice suite",
+  "required": [
+    {
+      "any": [
+        "libreoffice-writer"
+      ]
+    },
+    {
+      "any": [
+        "libreoffice-calc"
+      ]
+    },
+    {
+      "any": [
+        "libreoffice-impress"
+      ]
+    },
+    {
+      "any": [
+        "libreoffice-draw"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "libreoffice-base"
+      ]
+    },
+    {
+      "any": [
+        "libreoffice-math"
+      ]
+    },
+    {
+      "any": [
+        "libreoffice-gnome"
+      ]
+    },
+    {
+      "any": [
+        "libreoffice-kf6",
+        "libreoffice-kf5",
+        "libreoffice-plasma"
+      ]
+    },
+    {
+      "any": [
+        "hunspell-en-us"
+      ]
+    },
+    {
+      "any": [
+        "mythes-en-us"
+      ]
+    }
+  ],
+  "check": {
+    "tools": [
+      "soffice"
+    ]
+  }
+}

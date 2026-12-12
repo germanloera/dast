@@ -1,0 +1,55 @@
+{
+  "id": "video",
+  "name": "Video",
+  "description": "Edit, record and play video",
+  "required": [
+    {
+      "any": [
+        "ffmpeg"
+      ]
+    },
+    {
+      "any": [
+        "mpv"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "kdenlive"
+      ]
+    },
+    {
+      "any": [
+        "obs-studio"
+      ]
+    },
+    {
+      "any": [
+        "shotcut"
+      ]
+    },
+    {
+      "any": [
+        "handbrake"
+      ]
+    },
+    {
+      "any": [
+        "mediainfo"
+      ]
+    },
+    {
+      "any": [
+        "v4l-utils"
+      ]
+    }
+  ],
+  "check": {
+    "tools": [
+      "ffmpeg",
+      "mpv"
+    ]
+  }
+}

@@ -208,7 +208,7 @@ func (c *change) Plan(ctx context.Context, env *operation.Env) (operation.Plan, 
 	case c.p.Action == Repair:
 		p.NoUndo = "the state before was incomplete"
 	default:
-		p.Undo = "the newly installed packages are removed again"
+		p.Undo = "the newly installed packages are removed again; their configuration and data files stay"
 	}
 	if count["purge"] > 0 || len(vitals) > 0 {
 		c.level = operation.Destructive
@@ -302,7 +302,7 @@ func (c *change) added(ctx context.Context, env *operation.Env) ([]string, error
 	var out []string
 	for _, s := range c.steps {
 		old, was := c.before[s.Name]
-		if i, is := now[s.Name]; s.Action == "install" && is && i.State != "n" && (!was || old.State != i.State) {
+		if i, is := now[s.Name]; s.Action == "install" && is && i.State != "n" && i.State != "c" && (!was || old.State != i.State) {
 			out = append(out, s.Name)
 		}
 	}
@@ -317,23 +317,9 @@ func (c *change) Rollback(ctx context.Context, env *operation.Env, _ string) err
 	}
 	// dpkg is used because APT refuses to work while packages are broken. The
 	// list is exactly what was added, so nothing else can be affected; dpkg
-	// fails if another package needs one of them.
-	purge, remove := []string{}, []string{}
-	for _, n := range names {
-		if _, was := c.before[n]; was {
-			remove = append(remove, n) // keep configuration from earlier
-		} else {
-			purge = append(purge, n)
-		}
-	}
-	var errs []error
-	if len(purge) > 0 {
-		errs = append(errs, transaction(ctx, env, "dpkg", append([]string{"--purge", "--"}, purge...)...))
-	}
-	if len(remove) > 0 {
-		errs = append(errs, transaction(ctx, env, "dpkg", append([]string{"--remove", "--"}, remove...)...))
-	}
-	return errors.Join(errs...)
+	// fails if another package needs one of them. Never purge here: purging
+	// docker.io or a database also deletes data that was there before.
+	return transaction(ctx, env, "dpkg", append([]string{"--remove", "--"}, names...)...)
 }
 
 // VerifyUndo implements operation.UndoVerifier.

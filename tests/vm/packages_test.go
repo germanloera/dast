@@ -102,6 +102,10 @@ pkg dast-badlib 1.0 '' </dev/null
 pkg dast-bad 1.0 dast-badlib <<'EOS'
 [ -e /run/dast-bad-works ] || exit 1
 EOS
+# Like docker.io and database servers, deletes its data when purged.
+mkdir -p /root/b/dast-bad-1.0/DEBIAN
+printf '#!/bin/sh\n[ "$1" != purge ] || rm -rf /var/lib/dast-data\n' > /root/b/dast-bad-1.0/DEBIAN/postrm; chmod 755 /root/b/dast-bad-1.0/DEBIAN/postrm
+dpkg-deb --root-owner-group -b /root/b/dast-bad-1.0 /srv/repo >/dev/null
 pkg dast-slow 1.0 '' <<'EOS'
 echo slow-script-started
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 1; echo "slow line $i"; done
@@ -217,10 +221,13 @@ func packageTrouble(t *testing.T, m *machine) {
 	install := packages.ChangeParams{Action: packages.Install, Names: []string{"dast-bad"}}
 
 	// The script of dast-bad fails, so it and its library are removed again.
+	// Data from earlier must survive that.
+	m.sh("root", "mkdir /var/lib/dast-data; echo precious > /var/lib/dast-data/x")
 	m.want(packages.ChangeID, install, operation.RolledBack)
 	if a, b := m.state("dast-bad"), m.state("dast-badlib"); strings.HasPrefix(a, "i") || strings.HasPrefix(b, "i") {
 		t.Errorf("left behind: %s, %s", a, b)
 	}
+	has(t, m.sh("root", "cat /var/lib/dast-data/x"), "precious")
 
 	// An installation broken by something else is noticed and repaired.
 	m.sh("root", "DEBIAN_FRONTEND=noninteractive apt-get -y install dast-bad >/dev/null 2>&1 || true")

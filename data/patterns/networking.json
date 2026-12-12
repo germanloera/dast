@@ -1,0 +1,87 @@
+{
+  "id": "networking",
+  "name": "Networking",
+  "description": "Examine and test networks",
+  "required": [
+    {
+      "any": [
+        "nmap"
+      ]
+    },
+    {
+      "any": [
+        "tcpdump"
+      ]
+    },
+    {
+      "any": [
+        "mtr-tiny",
+        "mtr"
+      ]
+    },
+    {
+      "any": [
+        "iperf3"
+      ]
+    },
+    {
+      "any": [
+        "bind9-dnsutils",
+        "dnsutils"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "wireshark"
+      ]
+    },
+    {
+      "any": [
+        "traceroute"
+      ]
+    },
+    {
+      "any": [
+        "whois"
+      ]
+    },
+    {
+      "any": [
+        "ethtool"
+      ]
+    },
+    {
+      "any": [
+        "iftop"
+      ]
+    },
+    {
+      "any": [
+        "nethogs"
+      ]
+    },
+    {
+      "any": [
+        "netcat-openbsd"
+      ]
+    },
+    {
+      "any": [
+        "socat"
+      ]
+    },
+    {
+      "any": [
+        "wireguard-tools"
+      ]
+    }
+  ],
+  "check": {
+    "tools": [
+      "nmap",
+      "tcpdump"
+    ]
+  }
+}

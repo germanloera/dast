@@ -1,0 +1,61 @@
+{
+  "id": "audio",
+  "name": "Audio",
+  "description": "Record, edit and play sound",
+  "required": [
+    {
+      "any": [
+        "audacity",
+        "tenacity"
+      ]
+    },
+    {
+      "any": [
+        "pavucontrol"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "ardour"
+      ]
+    },
+    {
+      "any": [
+        "lmms"
+      ]
+    },
+    {
+      "any": [
+        "musescore3",
+        "musescore"
+      ]
+    },
+    {
+      "any": [
+        "hydrogen"
+      ]
+    },
+    {
+      "any": [
+        "qpwgraph"
+      ]
+    },
+    {
+      "any": [
+        "easyeffects"
+      ]
+    },
+    {
+      "any": [
+        "flac"
+      ]
+    },
+    {
+      "any": [
+        "lame"
+      ]
+    }
+  ]
+}

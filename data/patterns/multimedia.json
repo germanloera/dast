@@ -1,0 +1,60 @@
+{
+  "id": "multimedia",
+  "name": "Multimedia",
+  "description": "Play and convert audio and video",
+  "required": [
+    {
+      "any": [
+        "vlc",
+        "mpv"
+      ]
+    },
+    {
+      "any": [
+        "ffmpeg"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "mpv"
+      ]
+    },
+    {
+      "any": [
+        "gimp"
+      ]
+    },
+    {
+      "any": [
+        "inkscape"
+      ]
+    },
+    {
+      "any": [
+        "handbrake"
+      ]
+    },
+    {
+      "any": [
+        "gstreamer1.0-plugins-good"
+      ]
+    },
+    {
+      "any": [
+        "gstreamer1.0-plugins-bad"
+      ]
+    },
+    {
+      "any": [
+        "gstreamer1.0-libav"
+      ]
+    }
+  ],
+  "check": {
+    "tools": [
+      "ffmpeg"
+    ]
+  }
+}

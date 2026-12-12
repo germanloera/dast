@@ -1,0 +1,61 @@
+{
+  "id": "office",
+  "name": "Office",
+  "description": "Documents, mail, PDF files and printing",
+  "required": [
+    {
+      "any": [
+        "libreoffice-writer"
+      ]
+    },
+    {
+      "any": [
+        "libreoffice-calc"
+      ]
+    },
+    {
+      "any": [
+        "evince",
+        "okular",
+        "atril"
+      ]
+    },
+    {
+      "any": [
+        "cups"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "libreoffice-impress"
+      ]
+    },
+    {
+      "any": [
+        "thunderbird"
+      ]
+    },
+    {
+      "any": [
+        "simple-scan"
+      ]
+    },
+    {
+      "any": [
+        "hunspell-en-us"
+      ]
+    },
+    {
+      "any": [
+        "system-config-printer"
+      ]
+    },
+    {
+      "any": [
+        "pdfarranger"
+      ]
+    }
+  ]
+}

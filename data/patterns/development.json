@@ -1,0 +1,108 @@
+{
+  "id": "development",
+  "name": "Development",
+  "description": "Compilers and tools for C, C++ and scripts",
+  "required": [
+    {
+      "any": [
+        "build-essential"
+      ]
+    },
+    {
+      "any": [
+        "git"
+      ]
+    },
+    {
+      "any": [
+        "gdb"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "cmake"
+      ]
+    },
+    {
+      "any": [
+        "ninja-build"
+      ]
+    },
+    {
+      "any": [
+        "meson"
+      ]
+    },
+    {
+      "any": [
+        "clang"
+      ]
+    },
+    {
+      "any": [
+        "valgrind"
+      ]
+    },
+    {
+      "any": [
+        "strace"
+      ]
+    },
+    {
+      "any": [
+        "ltrace"
+      ]
+    },
+    {
+      "any": [
+        "python3-venv"
+      ]
+    },
+    {
+      "any": [
+        "python3-pip"
+      ]
+    },
+    {
+      "any": [
+        "shellcheck"
+      ]
+    },
+    {
+      "any": [
+        "pkgconf",
+        "pkg-config"
+      ]
+    },
+    {
+      "any": [
+        "gh"
+      ]
+    },
+    {
+      "any": [
+        "golang-go"
+      ]
+    },
+    {
+      "any": [
+        "rustc"
+      ]
+    },
+    {
+      "any": [
+        "cargo"
+      ]
+    }
+  ],
+  "check": {
+    "tools": [
+      "gcc",
+      "make",
+      "git",
+      "gdb"
+    ]
+  }
+}

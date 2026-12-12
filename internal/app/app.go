@@ -49,6 +49,7 @@ type Module struct {
 var Modules = []Module{
 	{"System Overview", (*App).overview},
 	{"Software & Packages", (*App).software},
+	{"Software Patterns", (*App).patterns},
 	{"Backup & Restore", (*App).backups},
 	{"DAST Logs", (*App).logs},
 	{"Settings", (*App).settings},

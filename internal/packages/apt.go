@@ -95,6 +95,12 @@ func (a APT) Installed(ctx context.Context) (map[string]Installed, error) {
 	return out, nil
 }
 
+// ForeignArchitectures lists the architectures enabled besides the main one.
+func (a APT) ForeignArchitectures(ctx context.Context) ([]string, error) {
+	s, err := a.out(ctx, "dpkg", "--print-foreign-architectures")
+	return strings.Fields(s), err
+}
+
 // Found is a search result.
 type Found struct{ Name, Summary string }
 
@@ -296,8 +302,14 @@ func aptError(err error) error {
 		return err
 	}
 	var lines []string
+	last := false // the line before was an error, which indented lines continue
 	for _, l := range strings.Split(ee.Stderr, "\n") {
-		if m, ok := strings.CutPrefix(l, "E: "); ok && !slices.Contains(lines, m) {
+		m, ok := strings.CutPrefix(l, "E: ")
+		if !ok && last && strings.HasPrefix(l, " ") {
+			lines[len(lines)-1] += " " + strings.TrimSpace(l)
+			continue
+		}
+		if last = ok && !slices.Contains(lines, m); last {
 			lines = append(lines, m)
 		}
 	}

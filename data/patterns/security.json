@@ -1,0 +1,68 @@
+{
+  "id": "security",
+  "name": "Security",
+  "description": "Check and protect this computer",
+  "required": [
+    {
+      "any": [
+        "ufw"
+      ]
+    },
+    {
+      "any": [
+        "lynis"
+      ]
+    }
+  ],
+  "optional": [
+    {
+      "any": [
+        "rkhunter"
+      ]
+    },
+    {
+      "any": [
+        "clamav"
+      ]
+    },
+    {
+      "any": [
+        "aide"
+      ]
+    },
+    {
+      "any": [
+        "fail2ban"
+      ]
+    },
+    {
+      "any": [
+        "apparmor-utils"
+      ]
+    },
+    {
+      "any": [
+        "debsums"
+      ]
+    },
+    {
+      "any": [
+        "needrestart"
+      ]
+    },
+    {
+      "any": [
+        "unattended-upgrades"
+      ]
+    }
+  ],
+  "warnings": [
+    "Installing these tools switches nothing on by itself except fail2ban. In particular, ufw stays inactive."
+  ],
+  "check": {
+    "tools": [
+      "ufw",
+      "lynis"
+    ]
+  }
+}
