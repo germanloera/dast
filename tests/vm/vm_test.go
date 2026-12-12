@@ -35,7 +35,7 @@ func TestMachines(t *testing.T) {
 			}{
 				{"detection", detection}, {"dry run", dryRun}, {"root", asRoot}, {"sudo user", sudoUser}, {"full screen", fullScreen},
 				{"no sudo rights", noRights}, {"failed apply", failedApply}, {"failed verify", failedVerify}, {"helper", helper},
-				{"packages", packageLife}, {"interrupted packages", packageTrouble}, {"repositories", repositories}, {"lost connection", lostConnection}, {"patterns", softwarePatterns}, {"accounts", accounts},
+				{"packages", packageLife}, {"interrupted packages", packageTrouble}, {"repositories", repositories}, {"lost connection", lostConnection}, {"patterns", softwarePatterns}, {"accounts", accounts}, {"services", serviceControl},
 				{"serial console", serialConsole}, {"sudo missing", sudoMissing}, // last: removes sudo
 			} {
 				t.Run(s.name, func(t *testing.T) {
