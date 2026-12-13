@@ -149,10 +149,9 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 6 | SSH port |
 | 7 | Docker |
 | 8 | KVM, QEMU and libvirt |
-| 9 | Cockpit, security audit, wider backups, system logs |
+| 9 | SSH port, Cockpit, security audit, wider backups, system logs |
 | 10 | Installation, signed updates, release |
 
 ## License
