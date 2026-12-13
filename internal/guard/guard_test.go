@@ -228,7 +228,7 @@ func TestPorts(t *testing.T) {
 		{map[string]string{"etc/ssh/sshd_config": "", "etc/systemd/system/sockets.target.wants/ssh.socket": "", "etc/systemd/system/ssh.socket.d/x.conf": "[Socket]\nListenStream=\nListenStream=0.0.0.0:2025\n"}, []int{2025}},
 		{map[string]string{"etc/ssh/sshd_config": "Include sshd_config\n"}, []int{22}}, // endless
 	} {
-		if got := sshPorts(tree(t, c.files)); !slices.Equal(got, c.want) {
+		if got := SSHPorts(tree(t, c.files)); !slices.Equal(got, c.want) {
 			t.Error(got, c.want)
 		}
 	}

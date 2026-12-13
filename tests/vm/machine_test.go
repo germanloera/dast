@@ -126,8 +126,9 @@ func run(t *testing.T, name string, args ...string) string {
 	return string(out)
 }
 
-// boot starts a machine on a throwaway overlay of the image.
-func boot(t *testing.T, img image) *machine {
+// boot starts a machine on a throwaway overlay of the image. more are
+// arguments for QEMU.
+func boot(t *testing.T, img image, more ...string) *machine {
 	base := fetch(t, img)
 	dir := t.TempDir()
 	m := &machine{t: t, key: filepath.Join(dir, "key"), serial: filepath.Join(dir, "serial")}
@@ -179,7 +180,7 @@ func boot(t *testing.T, img image) *machine {
 		m.qmp = filepath.Join(dir, "qmp")
 		args = append(args, "-vga", "none", "-device", "virtio-vga", "-qmp", "unix:"+m.qmp+",server=on,wait=off")
 	}
-	cmd := exec.Command("qemu-system-x86_64", args...)
+	cmd := exec.Command("qemu-system-x86_64", append(args, more...)...)
 	cmd.Stderr = &log
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

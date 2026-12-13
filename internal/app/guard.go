@@ -215,7 +215,7 @@ func timeLeft(b guard.Ban, now time.Time) string {
 	return b.Left(now).Round(time.Second).String() + " left"
 }
 
-func network(b guard.Ban) string {
+func bannedName(b guard.Ban) string {
 	if b.Net.IsSingleIP() {
 		return b.Net.Addr().String()
 	}
@@ -235,7 +235,7 @@ func (a *App) bans() {
 		now := time.Now()
 		items := make([]ui.Item, len(v.Bans))
 		for i, b := range v.Bans {
-			items[i] = ui.Item{Label: network(b), Detail: timeLeft(b, now) + "  " + b.Reason}
+			items[i] = ui.Item{Label: bannedName(b), Detail: timeLeft(b, now) + "  " + b.Reason}
 		}
 		n, ok := a.UI.Menu("Blocked addresses", "Choose one to see more or to unblock it.", items, "Back")
 		if !ok {
@@ -246,7 +246,7 @@ func (a *App) bans() {
 }
 
 func (a *App) oneBan(b guard.Ban) {
-	n, ok := a.UI.Menu(network(b), b.Reason+", "+timeLeft(b, time.Now()), []ui.Item{{Label: "Details"}, {Label: "Unblock"}}, "Back")
+	n, ok := a.UI.Menu(bannedName(b), b.Reason+", "+timeLeft(b, time.Now()), []ui.Item{{Label: "Details"}, {Label: "Unblock"}}, "Back")
 	if !ok {
 		return
 	}
@@ -259,7 +259,7 @@ func (a *App) oneBan(b guard.Ban) {
 		how = "by hand"
 	}
 	var d ui.Block
-	d.Add("Address", "%s", network(b))
+	d.Add("Address", "%s", bannedName(b))
 	d.Add("Blocked", "%s, %s", b.Since.Local().Format("2006-01-02 15:04:05"), how)
 	d.Add("Reason", "%s", b.Reason)
 	d.Add("Ends", "%s", timeLeft(b, time.Now()))

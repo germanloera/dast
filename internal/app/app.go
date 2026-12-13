@@ -15,6 +15,7 @@ import (
 	"github.com/germanloera/dast/internal/config"
 	"github.com/germanloera/dast/internal/detection"
 	"github.com/germanloera/dast/internal/logging"
+	"github.com/germanloera/dast/internal/network"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/operation/builtin"
 	"github.com/germanloera/dast/internal/permissions"
@@ -36,6 +37,9 @@ type App struct {
 	Root     bool
 	DryRun   bool
 	Warnings []string
+
+	// Probe replaces connections to other computers in tests.
+	Probe *network.Probe
 
 	report *detection.Report
 	stale  bool // something was changed since the last examination
@@ -59,6 +63,7 @@ func init() {
 		{"Software Patterns", (*App).patterns},
 		{"Users & Groups", (*App).users},
 		{"Services", (*App).services},
+		{"Network Management", (*App).network},
 		{"Security & SSH", (*App).security},
 		{"SCP - Secure Copy", (*App).transfers},
 		{"Desktop Environment Manager", (*App).desktops},

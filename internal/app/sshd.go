@@ -135,6 +135,14 @@ func (a *App) trial(t *operation.Trial) bool {
 		return true
 	}
 	seen := "not checked yet"
+	title, ask := "Can you still log in?", "Open a second terminal and log in through SSH now. Keep this one open."
+	first := ui.Item{Label: "Look for new logins", Detail: seen}
+	onNetwork := !strings.HasPrefix(t.Operation, "sshd.")
+	if onNetwork {
+		first.Detail = ""
+		title, ask = "Does everything still work?", "Check what you need. If you are connected over the network, open a second terminal and log in through SSH now. Keep this one open."
+		first.Label = "Connection Test"
+	}
 	for {
 		p, err := operation.PendingTrial(a.Host.FS)
 		if err != nil {
@@ -146,14 +154,20 @@ func (a *App) trial(t *operation.Trial) bool {
 			return false
 		}
 		left := p.Left().Round(time.Second)
-		n, ok := a.UI.Menu("Can you still log in?",
-			fmt.Sprintf("%s. Open a second terminal and log in through SSH now. Keep this one open. Without an answer the old state returns in %s.", t.Summary, left),
-			[]ui.Item{{Label: "Look for new logins", Detail: seen}, {Label: "Keep the change", Detail: "I could log in again"}, {Label: "Take it back now"}}, "Decide later")
+		n, ok := a.UI.Menu(title,
+			fmt.Sprintf("%s. %s Without an answer the old state returns in %s.", t.Summary, ask, left),
+			[]ui.Item{first, {Label: "Keep the change", Detail: "it works"}, {Label: "Take it back now"}}, "Decide later")
 		if !ok {
 			return false
 		}
 		switch n {
 		case 0:
+			if onNetwork {
+				if o, ok := a.lookNetwork(); ok {
+					a.diagnose(o)
+				}
+				continue
+			}
 			l, ok := query[[]authlog.Login](a, sshd.LoginsID, sshd.LoginsParams{Since: t.Started})
 			if !ok {
 				continue
@@ -161,6 +175,7 @@ func (a *App) trial(t *operation.Trial) bool {
 			if seen = "none since the change"; len(l) > 0 {
 				seen = fmt.Sprintf("%s from %s at %s", l[0].User, l[0].Addr, l[0].Time.Local().Format("15:04:05"))
 			}
+			first.Detail = seen
 		case 1:
 			return a.answer(operation.TrialKeep, t)
 		case 2:

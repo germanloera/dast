@@ -146,9 +146,9 @@ func parseTable(out string) (map[netip.Prefix]bool, bool, error) {
 	return have, rules == 2, nil
 }
 
-// sshPorts finds the ports of the SSH server in its configuration, which
+// SSHPorts finds the ports of the SSH server in its configuration, which
 // everyone may read. Without any, it is the usual one.
-func sshPorts(f fsx.FS) []int {
+func SSHPorts(f fsx.FS) []int {
 	var ports []int
 	add := func(s string) {
 		if n, err := strconv.ParseUint(s, 10, 16); err == nil && n > 0 && !slices.Contains(ports, int(n)) {

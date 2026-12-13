@@ -132,7 +132,7 @@ func (d *daemon) start(ctx context.Context) (since time.Time, err error) {
 	now := d.now()
 	d.engine = newEngine(p, d.busy)
 	d.find = map[string]detector{"ssh": newSSHDetector()}
-	d.ports = sshPorts(d.fs)
+	d.ports = SSHPorts(d.fs)
 	since = now.Add(-minutes(p.Window))
 	if b, err := d.fs.ReadFile(statePath); err == nil {
 		var s saved
@@ -192,7 +192,7 @@ func (d *daemon) message(ctx context.Context, m message) {
 // Reloading the rules of another firewall often removes all tables.
 func (d *daemon) check(ctx context.Context) {
 	now := d.now()
-	ports := sshPorts(d.fs)
+	ports := SSHPorts(d.fs)
 	have, ok, err := d.fw.loaded(ctx)
 	why := ""
 	switch {

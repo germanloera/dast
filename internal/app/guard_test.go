@@ -34,7 +34,7 @@ func TestProtectionStatus(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 	b := guard.Ban{Net: netip.MustParsePrefix("2001:db8::/64")}
-	if network(b) != "2001:db8::/64" || timeLeft(b, time.Now()) != "until unblocked" {
-		t.Error(network(b))
+	if bannedName(b) != "2001:db8::/64" || timeLeft(b, time.Now()) != "until unblocked" {
+		t.Error(bannedName(b))
 	}
 }
