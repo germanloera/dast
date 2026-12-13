@@ -97,6 +97,20 @@ With a locked root password, recovery mode often offers no shell. Start from oth
 
 DAST finishes the change anyway. Log in again and look at the last entries in **DAST Logs** or `/var/log/dast/dast.log`.
 
+## A file transfer was interrupted
+
+Open **SCP - Secure Copy** and choose **Continue or retry**. Files that arrived are not copied again, and large ones go on where they stopped.
+
+A file with its normal name is always complete. Incomplete ones are called `.dast-*.part` and stay in the target directory until you continue. If you do not want to, delete them there:
+
+```sh
+find DIRECTORY -name '.dast-*.part' -delete
+```
+
+## A file was replaced by a transfer
+
+If you chose **keep old**, the previous version is next to the new one, with the date of the transfer: `NAME.20261212-153000.dast-old`. Rename it to get it back. With **replace** there is no old version.
+
 ## "Partly done"
 
 The change failed and has no way back, for example an update. The message lists what was completed and what is missing. For packages, use **Repair**. For a service that did not restart, look at its log in **Services**.

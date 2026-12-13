@@ -388,9 +388,16 @@ var errDiffers = here{errors.New("the copy differs from the source (SHA-256); it
 // file copies one file.
 func (r *Run) file(ctx context.Context, n int, p *Plan, i *Item, l *line) error {
 	fresh := false // do not continue a part again
+	var counted int64
+	// What was counted stays on the screen until the next attempt begins.
+	again := func() {
+		r.count(n, func(t *Progress) { t.Bytes -= counted })
+		counted = 0
+	}
 	for {
 		var resumed bool
 		err := r.retry(ctx, n, l, func(f Far, try int) error {
+			again()
 			if i.part == "" {
 				i.part = path.Join(path.Dir(p.target(i)), partName(p.salt(), i))
 				if !f.Resumes() {
@@ -401,7 +408,6 @@ func (r *Run) file(ctx context.Context, n int, p *Plan, i *Item, l *line) error 
 				r.count(n, func(t *Progress) { t.Bytes += i.Size })
 				return nil
 			}
-			var counted int64
 			tell := func(sent int64, old int64) {
 				counted += sent + old
 				r.count(n, func(t *Progress) { t.Bytes += sent + old; t.Sent += sent })
@@ -411,14 +417,14 @@ func (r *Run) file(ctx context.Context, n int, p *Plan, i *Item, l *line) error 
 			}
 			var err error
 			resumed, err = p.copy(ctx, i, f, fresh, tell)
-			if err != nil {
-				r.count(n, func(t *Progress) { t.Bytes -= counted })
-			}
 			return err
 		})
 		if errors.Is(err, errDiffers) && resumed && !fresh {
 			fresh = true // the old part was bad, so start from the beginning
 			continue
+		}
+		if err != nil {
+			again()
 		}
 		return err
 	}

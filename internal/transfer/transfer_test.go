@@ -508,6 +508,29 @@ func TestCancel(t *testing.T) {
 	})
 }
 
+// On a line with long ways, many pieces have to be on their way at once. One
+// after the other, 16 MiB would take 512 times 50 ms.
+func TestDistantServer(t *testing.T) {
+	each(t, func(t *testing.T, b *box, j Job, src, dst string) {
+		b.Delay.Store(int64(50 * time.Millisecond))
+		write(t, src+"/f", noise(16<<20), 0o644)
+		j.Sources = []string{src + "/f"}
+		p, err := b.plan(t, j, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &Run{Plans: []*Plan{p}, Parallel: 1}
+		r.Prepare()
+		start := time.Now()
+		r.Do(t.Context())
+		took := time.Since(start)
+		t.Logf("%s", took)
+		if p.Items[0].State != Done || took > 5*time.Second {
+			t.Errorf("%s after %s", states(p), took)
+		}
+	})
+}
+
 func TestSourceChanges(t *testing.T) {
 	each(t, func(t *testing.T, b *box, j Job, src, dst string) {
 		write(t, src+"/log", "12345", 0o644)

@@ -2,7 +2,7 @@
 
 DAST is a system administration tool for Debian, Ubuntu and their derivatives, inspired by openSUSE's YaST. It is one static executable that runs in any terminal: locally, over SSH or on a serial console. It needs no runtime, interpreter or extra library.
 
-**This is an early version.** It covers the daily administration of a computer and secure access to it. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
+**This is an early version.** It covers the daily administration of a computer, secure access to it and copying files between computers. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
 
 ## What works today
 
@@ -19,6 +19,7 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | Security & SSH: SSH Keys | Generate, import, export and delete keys; choose which keys open your account |
 | Security & SSH: Servers | Install your key on another computer, check it, see and remove installed keys |
 | Security & SSH: Brute Force Protection | Block addresses that guess passwords for SSH, with rules, exceptions and history |
+| SCP - Secure Copy | Copy files and directories to and from one or several servers, checked with SHA-256; continue interrupted transfers; see the history |
 | Backup & Restore | Back up files from `/etc`, see what a restore would change, and restore |
 | DAST Logs | Read and filter what DAST recorded |
 | Settings | Change DAST's own settings for all users |
@@ -53,6 +54,9 @@ Long lists can be filtered: type `/` and part of a name.
 - **SSH changes return by themselves** after 5 minutes unless you confirm that you can still log in.
 - **Passwords for SSH can be switched off only after a login with a key has worked.**
 - **Brute force protection is a service of its own,** `dast-guard`. It starts only when you switch it on, and needs nftables.
+- **Copying needs no `scp` or `sftp` on this computer.** DAST uses SFTP, and the older SCP protocol for servers that have nothing else.
+- **Existing files are skipped** unless you choose to replace them. Permissions and dates are kept only if you ask for it.
+- **Transfers stop when you leave their screen.** What arrived stays, and **Continue or retry** copies the rest.
 - **DAST does not refresh package lists by itself.** The dashboard shows how old they are.
 - **Backups made before account changes contain password hashes.** Only root can read them.
 
@@ -83,6 +87,7 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/var/lib/dast/backups` | Backups, readable only by root |
 | `/var/log/dast/dast.log` | Every change made with administrator rights |
 | `~/.local/state/dast/dast.log` | Your own sessions |
+| `~/.local/state/dast/transfers` | History of your transfers: names, sizes and checksums |
 
 Apart from that log, which is created the first time DAST runs with administrator rights, nothing is written to system directories until you confirm a change. `--dry-run` does not write the log either.
 
@@ -112,7 +117,6 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 4 | SFTP and SCP transfers |
 | 5 | Desktop environments and display managers, with their software pattern |
 | 6 | Network, Wi-Fi, firewall rules, SSH port, hardware drivers, storage |
 | 7 | Docker |

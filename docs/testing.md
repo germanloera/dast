@@ -15,6 +15,7 @@
 - rules for the SSH server, including ones that would lock everybody out
 - keys in both formats, compared with `ssh-keygen`, and damaged or hostile key files
 - servers: a small SSH server inside the test plays unknown, changed and unwilling servers
+- file transfers with SFTP and SCP in both directions: connections that break at many points, cancelling, full disks, planted links, targets that appear meanwhile, and servers that send false names, sizes or content
 - brute force protection: forged log lines, crafted user names, exceptions, growing block times, lost firewall rules and restarts
 - the screens in both interfaces, from menu to finished change
 
@@ -22,7 +23,7 @@ To try DAST by hand without risk, use `dast --dry-run`.
 
 ## In virtual machines
 
-`make test-vm` boots Debian 13 and Ubuntu 26.04 cloud images with KVM. Images are checked against the published checksums. Each run works on a throwaway copy that is reachable only from your machine.
+`make test-vm` boots Debian 13 and Ubuntu 26.04 cloud images with KVM. Images are checked against the published checksums. Each run works on a throwaway copy that is reachable only from your machine. The transfer tests use both machines at once and copy in both directions.
 
 | Test | Shows that |
 |---|---|
@@ -45,6 +46,13 @@ To try DAST by hand without risk, use `dast --dry-run`.
 | root account | After locking, `su`, console and SSH refuse root, while `sudo` and cron work |
 | key deployment | DAST's keys, with and without passphrase, open a real OpenSSH server in the same machine. A changed host key stops everything, and other entries stay. |
 | brute force | Attacks from separate addresses are blocked, over IPv4 and IPv6, and the blocks expire. They survive flushed rules, a crash and a restart of the computer. The protection works beside ufw, firewalld, iptables and Fail2ban without changing their rules. A logged-in administrator is never blocked, forged messages are ignored, and removal leaves nothing behind. |
+| transfer: key deployment | A key is installed on the other machine, and OpenSSH's own client accepts it |
+| transfer: basics | 2000 small files, a file of 1 GB, and names with quotes, blanks and special characters arrive unchanged, while `scp` and `sftp` are missing on the machine that runs DAST |
+| transfer: existing files, several servers | Files are skipped, replaced, or replaced with the old version kept. The same files go to two servers and come from both; one that is switched off does not stop the other. |
+| transfer: lost connection, killed | DAST connects again by itself after a short break. After a long one, or if DAST is killed, the same part file is continued. No incomplete file ever has its normal name. |
+| transfer: changed identity | A server that comes back with another key gets nothing |
+| transfer: limits | Missing space and missing rights are noticed before the start, and a disk that fills up during the copy leaves nothing behind |
+| transfer: only SFTP, only SCP | A server without a shell, and one without SFTP |
 | without systemd | On Debian 13 with sysvinit, services can be controlled, and the brute force protection blocks, expires, survives restarts and can be removed |
 | serial console | Both interfaces work at a serial login |
 
@@ -59,7 +67,8 @@ The check for changed files skips places the system writes to by itself, such as
 - **Pop!_OS, elementary OS, Zorin OS, Kali Linux:** not at all.
 - **Without systemd:** only services and the brute force protection were tried on a running system, Debian 13 changed to sysvinit. MX Linux itself was not.
 - **Attacks from very many addresses:** blocking single addresses only slows them down.
-- **Key deployment between two computers:** tested only against a server in the same machine.
+- **File transfers to other servers:** only OpenSSH on Debian and Ubuntu was tried. BusyBox, network storage devices and Windows were not.
+- **Logins with one-time codes:** not supported.
 - **Most software patterns:** 14 of 16 are planned by APT but not installed. On other distributions, some packages may be missing; DAST then shows that.
 - **Steam:** offered only if 32-bit packages are enabled, which the test machines do not have.
 - **Distribution upgrades:** DAST does not offer them.

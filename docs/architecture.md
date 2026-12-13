@@ -6,7 +6,7 @@
 |---|---|
 | `cmd/dast` | Command line |
 | `internal/bootstrap` | Choose the interface, open logs, start the helper or the screens |
-| `internal/app` | Menus and screens. Changes to the system go through operations; keys, servers and exports are files of the user. |
+| `internal/app` | Menus and screens. Changes to the system go through operations; keys, servers, exports and transfers use only the rights of the user. |
 | `internal/ui` | Screen model, with the renderers `ui/tui` and `ui/text` |
 | `internal/detection` | Read-only probes |
 | `internal/compatibility` | What the distribution supports and through which component |
@@ -19,6 +19,7 @@
 | `internal/sshd` | Rules of the SSH server, and who can log in with them |
 | `internal/sshkeys` | The user's keys and `authorized_keys` |
 | `internal/remote` | SSH client: identity of servers, login, key deployment, saved servers |
+| `internal/transfer` | Copying files over SFTP or SCP: plan, copy, check, history |
 | `internal/guard` | Brute force protection: the service and its operations |
 | `internal/authlog` | Successful logins from the journal or log files |
 | `internal/permissions` | The privileged helper and its client |
@@ -94,6 +95,21 @@ Someone who can already run programs as you can replace your copy of DAST, as wi
 - The server is reloaded, not restarted, so open sessions stay.
 - Keys are handled with the rights of the user, without the helper. Private keys and passphrases are never shown or logged.
 - A server with an unknown key is trusted only after its fingerprint was confirmed. A changed key stops the connection. There is no option to skip this.
+
+## File transfers
+
+1. **Plan.** Both sides are examined: names, rights, free space and what exists at the target. Nothing is written. Symbolic links inside directories and special files are left out and listed.
+2. **Copy.** Content goes to a private file `.dast-*.part` in the target directory.
+3. **Check.** The SHA-256 values of both sides are compared. If the server cannot calculate one, DAST reads the file back.
+4. **Name.** Only then the file gets its name, in one step. If the name was free in the plan but is taken now, nothing is replaced.
+
+- A part file is named after the path, size and date of its source. An interrupted copy is found again, and a changed source starts from the beginning. Because data in transit may have left holes, a copy goes on 4 MiB before the end of the part.
+- After a lost connection DAST tries three times to connect again. The identity of the server is checked each time; if it changed, there is no further attempt.
+- Downloads go through `os.Root`, which cannot leave the chosen directory. Names from a server that contain `/`, `..` or a zero byte are refused, and lists of files are limited.
+- With SCP, the server runs small fixed scripts for everything except the content. File names are sent as numbers, so no shell can take them for a command. The name in the server's answer must be the requested one. SCP cannot continue a file.
+- Without the option to keep permissions, new files get the usual ones, but never more than the source has.
+- The password or opened key stays in memory until the transfer ends, for new connections. It is never written.
+- Each transfer has a file in the history that is written line by line, so it is there after a crash.
 
 ## Brute force protection
 

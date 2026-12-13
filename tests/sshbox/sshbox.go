@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -40,6 +41,8 @@ type Box struct {
 	// Cut ends the connection after so many bytes in both directions.
 	Cut   atomic.Int64
 	Conns atomic.Int32
+	// Delay is the time that everything the server sends needs on its way.
+	Delay atomic.Int64
 }
 
 type cutter struct {
@@ -102,6 +105,9 @@ func New(t *testing.T) *Box {
 				return
 			}
 			b.Conns.Add(1)
+			if d := time.Duration(b.Delay.Load()); d > 0 {
+				c = far(c, d)
+			}
 			go b.serve(cutter{c, b}, cfg)
 		}
 	}()
@@ -168,3 +174,29 @@ func (b *Box) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 		}()
 	}
 }
+
+// far puts a slow line, which is not narrow, in front of a connection.
+func far(c net.Conn, d time.Duration) net.Conn {
+	type piece struct {
+		b  []byte
+		at time.Time
+	}
+	line := make(chan piece, 4096)
+	go func() {
+		for p := range line {
+			time.Sleep(time.Until(p.at))
+			if _, err := c.Write(p.b); err != nil {
+				c.Close()
+			}
+		}
+		c.Close()
+	}()
+	return &distant{Conn: c, send: func(b []byte) { line <- piece{append([]byte(nil), b...), time.Now().Add(d)} }}
+}
+
+type distant struct {
+	net.Conn
+	send func([]byte)
+}
+
+func (d *distant) Write(b []byte) (int, error) { d.send(b); return len(b), nil }
