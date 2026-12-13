@@ -59,6 +59,7 @@ chmod 600 /etc/netplan/60-cards.yaml; netplan apply`)
 			do("hard restart", "clean", hardRestart)
 			do("move and back", "clean", moveAndBack)
 			do("move", "clean", func(m *machine) { move(m, debian); m.snapshot("nm") })
+			do("wifi", "clean", wireless)
 			do("networkmanager", "nm", links)
 			do("networkmanager hard restart", "nm", hardRestart)
 			if debian {

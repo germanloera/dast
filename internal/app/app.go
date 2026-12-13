@@ -64,6 +64,7 @@ func init() {
 		{"Users & Groups", (*App).users},
 		{"Services", (*App).services},
 		{"Network Management", (*App).network},
+		{"Wi-Fi Management", (*App).wifi},
 		{"Security & SSH", (*App).security},
 		{"SCP - Secure Copy", (*App).transfers},
 		{"Desktop Environment Manager", (*App).desktops},

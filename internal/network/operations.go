@@ -24,9 +24,12 @@ const (
 // Registry returns the operations of this package.
 func Registry() operation.Registry {
 	return operation.Registry{
-		SettingsID: operation.Build(func(p SettingsParams) operation.Operation { return &settings{p: p} }),
-		ChangeID:   operation.Build(func(p Params) operation.Operation { return &change{p: p} }),
-		MigrateID:  operation.Build(func(p MigrateParams) operation.Operation { return &migrate{p: p} }),
+		SettingsID:    operation.Build(func(p SettingsParams) operation.Operation { return &settings{p: p} }),
+		ChangeID:      operation.Build(func(p Params) operation.Operation { return &change{p: p} }),
+		WifiScanID:    operation.Build(func(p WifiScanParams) operation.Operation { return &wifiScan{p: p} }),
+		WifiConnectID: operation.Build(func(p WifiParams) operation.Operation { return &wifiConnect{p: p} }),
+		WifiSetID:     operation.Build(func(p WifiSet) operation.Operation { return &wifiSet{p: p} }),
+		MigrateID:     operation.Build(func(p MigrateParams) operation.Operation { return &migrate{p: p} }),
 	}
 }
 

@@ -311,6 +311,44 @@ func TestSecrets(t *testing.T) {
 	if escape(` a\b `) != `\sa\\b\s` {
 		t.Error(escape(` a\b `))
 	}
+	var op operation.Discreet = &wifiConnect{p: WifiParams{SSID: "home", Password: "very secret"}}
+	if b, _ := json.Marshal(op.ForTrial()); strings.Contains(string(b), "secret") || !strings.Contains(string(b), "home") {
+		t.Errorf("%s", b)
+	}
+}
+
+func TestWifiValues(t *testing.T) {
+	got := parseScan([][]string{{"", "home", "40", "WPA2", "2412 MHz"}, {"*", "home", "80", "WPA2", "5180 MHz"}, {"", "", "90", "WPA2", "2412 MHz"}, {"", "cafe", "95", "", "5975 MHz"}})
+	want := []AccessPoint{{"cafe", 95, Open, "", "6 GHz", false}, {"home", 80, WPA, "WPA2", "5 GHz", true}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v", got)
+	}
+	for words, want := range map[string]string{"WPA1 WPA2": WPA, "WPA2 WPA3": WPA, "WPA3": SAE, "WPA2 802.1X": Company, "WEP": Outdated, "OWE": OWE, "--": Open, "new": noAnswer} {
+		if s := security(words); s != want {
+			t.Errorf("%s: %s", words, s)
+		}
+	}
+	good := WifiParams{Device: "wlan0", SSID: "home", Security: WPA, Password: "12345678"}
+	for what, f := range map[string]func(*WifiParams){
+		"short password":     func(p *WifiParams) { p.Password = "1234567" },
+		"new line":           func(p *WifiParams) { p.Password = "12345678\nid=x" },
+		"long name":          func(p *WifiParams) { p.SSID = strings.Repeat("x", 33) },
+		"new line in a name": func(p *WifiParams) { p.SSID = "a\nb" },
+		"open with password": func(p *WifiParams) { p.Security = Open },
+		"company":            func(p *WifiParams) { p.Security = Company },
+		"WEP":                func(p *WifiParams) { p.Security = Outdated },
+		"two ways":           func(p *WifiParams) { p.UUID = ownUUID("x") },
+		"option as number":   func(p *WifiParams) { *p = WifiParams{Device: "wlan0", UUID: "--help"} },
+	} {
+		p := good
+		f(&p)
+		if (&wifiConnect{p: p}).Validate(context.Background(), nil) == nil {
+			t.Errorf("%s was accepted", what)
+		}
+	}
+	if err := (&wifiConnect{p: good}).Validate(context.Background(), nil); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestInterfacesBlock(t *testing.T) {
