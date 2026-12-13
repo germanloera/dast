@@ -14,6 +14,8 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | Software Patterns | Install groups of software such as Office, Development, Docker or Virtualization. Make, import and export your own. |
 | Users & Groups | Create, change, lock and delete users and groups; passwords, expiry, administrator rights, sudo rules for single commands |
 | Services | Start, stop, restart, enable and disable services; see dependencies and logs |
+| Hardware & Drivers | See every device with its driver, devices that do not work and why; install missing firmware; install the NVIDIA driver of the distribution, with a check at the next start and a way back; prepare a key for Secure Boot |
+| Storage Management | See disks, partitions, RAID, LVM, encryption and mounts; read the health of disks and test them; mount at every start; partition and format disks that are not in use; make volume groups and mirrors, replace a failed disk, enlarge filesystems |
 | Network Management | See links, addresses, routes, DNS and which program controls them; test the connection; set automatic or fixed addresses, DNS and routes; make VLANs, bridges and bonds; move from Netplan to NetworkManager |
 | Wi-Fi Management | Find networks, connect, disconnect and forget them, and switch the radio on or off, through NetworkManager |
 | Firewall | See which ports can be reached and by whom; open ports, allow and block addresses, and switch UFW or firewalld on and off |
@@ -66,7 +68,11 @@ Long lists can be filtered: type `/` and part of a name.
 - **Existing files are skipped** unless you choose to replace them. Permissions and dates are kept only if you ask for it.
 - **Transfers stop when you leave their screen.** What arrived stays, and **Continue or retry** copies the rest.
 - **Desktops are installed small.** Minimal takes only what a working session needs, without recommended packages. It often has no terminal and no browser; **Custom** offers the parts one by one.
-- **"Installed" does not mean "works".** Whether a desktop runs on your graphics hardware shows at the first login. Drivers are not part of DAST yet.
+- **"Installed" does not mean "works".** Whether a desktop runs on your graphics hardware shows at the first login.
+- **NVIDIA drivers come only from the distribution.** After the installation, DAST checks at the next start whether the driver operates the card and the login screen runs. If not, the computer starts in text mode and says why. A driver from another repository is shown and left alone.
+- **Secure Boot stays on.** If a driver is built on your computer, its key must be confirmed once on a blue screen at the computer itself, so DAST does not prepare this over SSH.
+- **The disk of the running system cannot be partitioned or formatted,** nor any disk in use. There is no way around this. For all others, DAST shows what will be lost and asks for the name of the disk.
+- **Mounted disks may be missing.** Unless you choose otherwise, the computer also starts without them.
 - **A desktop in use cannot be removed.** Removing one keeps what other desktops need, and never touches files in home directories. NetworkManager stays if a desktop brought it, because it may connect the computer by then.
 - **Changing the login manager counts from the next start on,** unless you choose to switch at once, which ends graphical sessions.
 - **DAST does not refresh package lists by itself.** The dashboard shows how old they are.
@@ -93,6 +99,10 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/etc/netplan`, `/etc/NetworkManager/system-connections`, `/etc/network/interfaces` | Network settings, in the files of the program in charge |
 | `/etc/NetworkManager/conf.d/90-dast.conf` | Makes NetworkManager use fixed addresses after a restart, where the system needs it |
 | `/etc/ufw`, `/etc/firewalld` | Firewall rules, made with `ufw` and `firewall-cmd` |
+| `/etc/fstab` | What is mounted at every start |
+| `/etc/mdadm/mdadm.conf` | Names of mirrors |
+| `/var/lib/dast/tables` | Partition tables from before each change |
+| `/var/lib/dast/driver.json` | The graphics driver that DAST installed, and whether it works |
 | `/etc/lightdm/lightdm.conf.d/90-dast.conf`, `/etc/sddm.conf.d/90-dast.conf` | Default desktop |
 | `/etc/accountsservice/user-templates` | Default desktop for GDM |
 | `/var/lib/dast/desktops.json` | Which packages came with which desktop, for a later removal |
@@ -121,6 +131,8 @@ make check      # formatting, vet, tests, race detector
 make test-vm    # tests that change systems, in disposable VMs
 make test-desktops  # installs and starts every desktop in VMs
 make test-hardware  # network, Wi-Fi and firewall in VMs
+make test-devices   # firmware and graphics drivers in VMs
+make test-storage   # disks, LVM and mirrors in VMs
 ```
 
 The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`. `make test-desktops` needs 8 GB of free memory, downloads several GB more, and takes about an hour.
@@ -137,7 +149,7 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 6 | SSH port, hardware and graphics drivers, storage |
+| 6 | SSH port |
 | 7 | Docker |
 | 8 | KVM, QEMU and libvirt |
 | 9 | Cockpit, security audit, wider backups, system logs |

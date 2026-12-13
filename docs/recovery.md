@@ -140,6 +140,45 @@ Press Ctrl+Alt+F3 for a text console, or log in through SSH. `journalctl -b -u d
 
 Earlier defaults are in **Backup & Restore**, in the entries "before desktop...".
 
+## The computer starts in text mode after a driver was installed
+
+The message above the login prompt gives the reason. Log in, run `sudo dast` and open **Hardware & Drivers**, **Graphics drivers**. **Back to the free driver** removes the driver and starts the graphics again at the next start. **Check the driver again** tries it once more.
+
+If the screen stays black and no text appears:
+
+1. Try Ctrl+Alt+F3, or log in through SSH.
+2. Otherwise restart. Hold Shift, or press Esc, until the boot menu appears. Press `e`, add this to the end of the line that starts with `linux`, and press Ctrl+X:
+
+   ```
+   systemd.unit=multi-user.target modprobe.blacklist=nvidia,nvidia_drm,nvidia_modeset
+   ```
+
+Without DAST: `apt-get purge 'nvidia-*'`, then `systemctl set-default graphical.target`. Delete `/etc/issue.d/dast-driver.issue` and `/etc/motd.d/dast-driver` to remove the message. `/var/lib/dast/driver.json` records what was installed.
+
+## The blue screen for the Secure Boot key did not appear, or was missed
+
+The request is valid for one start only. Prepare the key again under **Graphics drivers**, **Key for Secure Boot**. Until it is confirmed, a driver that was built on this computer is not loaded.
+
+## The computer does not start because a disk is missing
+
+Entries made with DAST do not stop the start, unless **Start only with it** was chosen. For other entries the computer shows "You are in emergency mode". Log in as root there, then:
+
+```sh
+mount -o remount,rw /
+nano /etc/fstab     # put # in front of the line, or add nofail to its options
+systemctl reboot
+```
+
+If root has no password, start from a rescue system instead. Earlier versions of the file are in **Backup & Restore**.
+
+## A partition was deleted, or a new partition table was made
+
+DAST saves the old table in `/var/lib/dast/tables`. `sfdisk /dev/DISK < FILE.sfdisk` writes it back, on a disk that is not in use. This brings back only where the partitions were. DAST also wiped the marks of the filesystems, and a new filesystem overwrites data, so use a backup for the content. Without one, stop using the disk before you try recovery tools.
+
+## A disk of a mirror failed
+
+The data stays usable. Under **Storage Management**, **Mirrors (RAID)**, choose the failed disk and **Replace by another device**. If it is gone already, choose **Fill the empty place**. The other disk is the only copy until that is finished.
+
 ## A desktop was chosen for one login, and the old choice did not return
 
 It returns after the login, after 15 minutes, or when the computer shuts down. If the computer lost power in that time, the choice stays. Choose your usual desktop on the login screen once.
