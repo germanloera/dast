@@ -62,12 +62,17 @@ type Env struct {
 	Progress io.Writer
 	// Watch starts the process that ends a trial. See Trial.
 	Watch func(id string) error
+	// Self reads this program, for the copy that runs at the next start.
+	Self func() ([]byte, error)
 }
 
 // FileChange is one file an operation will change.
 type FileChange struct {
 	Path   string `json:"path"`
 	Action string `json:"action"`
+	// Secret marks a file with passwords that DAST must not copy. The engine
+	// makes no backup of it; the operation itself has to bring it back.
+	Secret bool `json:"secret,omitempty"`
 }
 
 // Change is something other than a file that an operation will change.
@@ -98,6 +103,9 @@ type Plan struct {
 	// before it is taken back. Rollback must then work on a new operation,
 	// from its parameters and the backup alone.
 	Trial time.Duration `json:"trial,omitempty"`
+	// Restart makes a trial also return when the computer restarts before the
+	// confirmation. The operation must then be a Starter.
+	Restart bool `json:"restart,omitempty"`
 	// Once marks a trial that nobody confirms: the change is meant to return,
 	// after Trial or as soon as the operation, an Ender, says so.
 	Once bool `json:"once,omitempty"`
@@ -151,6 +159,19 @@ type UndoVerifier interface {
 type Ender interface {
 	Ended(context.Context, *Env) bool
 }
+
+// Starter is an operation whose change can be taken back while the computer
+// starts, before the network. The files of the backup are restored already;
+// AtStart does what else is needed for the next programs to read them.
+// Almost no service runs at that time.
+type Starter interface {
+	AtStart(context.Context, *Env) error
+}
+
+// Discreet is an operation whose parameters hold a secret. ForTrial returns
+// them without it, for the record of a trial that all users may read. What
+// Rollback needs in addition can be there.
+type Discreet interface{ ForTrial() any }
 
 // Reporter tells how far a change got that failed and cannot be undone.
 type Reporter interface {
@@ -257,6 +278,14 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 	case len(plan.Files) == 0 && len(plan.Artifacts) == 0 && plan.Undo == "" && plan.NoUndo == "":
 		return refuse(errors.New("the plan does not say how the change can be reversed"))
 	}
+	var roots []string
+	for _, f := range plan.Files {
+		if !f.Secret {
+			roots = append(roots, f.Path)
+		} else if plan.Undo == "" && plan.NoUndo == "" {
+			return refuse(errors.New("the plan does not say how a file without a backup returns"))
+		}
+	}
 	undo, canVerify := op.(UndoVerifier)
 	if plan.Undo != "" && !canVerify {
 		return refuse(errors.New("the operation cannot check its own reversal"))
@@ -277,11 +306,7 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 		return refuse(err)
 	}
 
-	if len(plan.Files) > 0 {
-		roots := make([]string, len(plan.Files))
-		for i, f := range plan.Files {
-			roots[i] = f.Path
-		}
+	if len(roots) > 0 {
 		m, err := env.Backups.CreateFlat(roots, "before "+op.ID())
 		if !o.step("back up current state", err) {
 			o.Status = Failed
@@ -292,6 +317,9 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 	}
 	var trial *Trial
 	if plan.Trial > 0 {
+		if d, ok := op.(Discreet); ok {
+			c.params, _ = json.Marshal(d.ForTrial()) // parameters came as JSON
+		}
 		trial, err = arm(env, op, plan, c.params, o.BackupID)
 		if !o.step("prepare the automatic return", err) {
 			o.Status = Failed
@@ -332,7 +360,7 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 		}
 	}
 	if err == nil && trial != nil {
-		err = env.FS.Remove(TrialPath)
+		err = forget(env)
 	}
 	if o.step("roll back", err) {
 		o.Status = RolledBack

@@ -236,6 +236,9 @@ func planDocument(l operation.Level, p operation.Plan) ui.Document {
 	if len(p.Files) > 0 {
 		f := ui.Block{Heading: "Files that change (the current versions are backed up first)", Headers: []string{"File", "Change"}}
 		for _, c := range p.Files {
+			if c.Secret {
+				c.Action += " (holds a password, so there is no backup)"
+			}
 			f.Rows = append(f.Rows, []string{c.Path, c.Action})
 		}
 		blocks = append(blocks, f)

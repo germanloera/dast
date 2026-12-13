@@ -139,6 +139,13 @@ func systemEnv(dryRun bool, level slog.Level, actor string) (*operation.Env, err
 	env.Log = log.With("version", buildinfo.Version)
 	env.Progress = os.Stderr
 	env.Watch = func(id string) error { return watch(env, id) }
+	env.Self = func() ([]byte, error) {
+		p, err := permissions.TrustedSelf()
+		if err != nil {
+			return nil, err
+		}
+		return os.ReadFile(p)
+	}
 	return env, nil
 }
 
@@ -195,6 +202,19 @@ func Trial(id string) error {
 		}
 	}()
 	return operation.Watch(context.Background(), env, Registry(), id, stop)
+}
+
+// Return is run by a unit early in the start of the computer.
+func Return() error {
+	if os.Geteuid() != 0 {
+		return errors.New("this part of DAST is started by DAST itself and needs root")
+	}
+	env, err := systemEnv(false, slog.LevelInfo, "automatic return")
+	if err != nil {
+		return err
+	}
+	env.Progress = nil
+	return operation.Return(context.Background(), env, Registry())
 }
 
 var statePause = 300 * time.Millisecond

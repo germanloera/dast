@@ -16,14 +16,15 @@ import (
 )
 
 // TrialPath holds the change that waits for confirmation. It is below /run,
-// so a restart of the computer ends the trial and keeps the change.
+// so a restart of the computer ends the trial. The change stays then, unless
+// its plan sets Restart; see restart.go.
 const TrialPath = "/run/dast/trial.json"
 
 // DefaultTrial is how long a change that could lock the user out may wait.
 const DefaultTrial = 5 * time.Minute
 
 // Trial is a change that returns by itself unless the user confirms it. It is
-// readable by everyone, so operations with secrets must not use it.
+// readable by everyone, so operations with secrets must be Discreet.
 type Trial struct {
 	ID        string          `json:"id"`
 	Operation string          `json:"operation"`
@@ -73,22 +74,42 @@ func arm(env *Env, op Operation, p Plan, params []byte, ref string) (*Trial, err
 	if env.Watch == nil {
 		return nil, errors.New("the automatic return cannot be prepared here")
 	}
+	if _, ok := op.(Starter); p.Restart && !ok {
+		return nil, errors.New("this change cannot be taken back while the computer starts")
+	}
 	t := &Trial{ID: fsx.RandomID(8), Operation: op.ID(), Params: params, Summary: p.Summary, Backup: ref, Actor: env.Actor, Once: p.Once,
 		Started: env.Now().UTC(), Until: env.Now().Add(p.Trial).UTC(), Deadline: uptime() + int64(p.Trial/time.Second)}
 	b, err := json.Marshal(t)
 	if err != nil {
 		return nil, err
 	}
-	if err := env.FS.MkdirAll("/run/dast", 0o755); err != nil {
-		return nil, err
+	if err = publish(env, b); err == nil && p.Restart {
+		err = armStart(env, b)
 	}
-	if err := env.FS.WriteAtomic(TrialPath, b, fsx.Meta{Mode: 0o644, UID: os.Geteuid(), GID: os.Getegid()}); err != nil {
-		return nil, err
+	if err == nil {
+		err = env.Watch(t.ID)
 	}
-	if err := env.Watch(t.ID); err != nil {
-		return nil, errors.Join(fmt.Errorf("the automatic return cannot be prepared: %w", err), env.FS.Remove(TrialPath))
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("the automatic return cannot be prepared: %w", err), forget(env))
 	}
 	return t, nil
+}
+
+// publish writes the record that all users may read.
+func publish(env *Env, b []byte) error {
+	if err := env.FS.MkdirAll("/run/dast", 0o755); err != nil {
+		return err
+	}
+	return env.FS.WriteAtomic(TrialPath, b, fsx.Meta{Mode: 0o644, UID: os.Geteuid(), GID: os.Getegid()})
+}
+
+// forget ends a trial. The record for the next start goes first: once it is
+// gone, the change stays after a restart.
+func forget(env *Env) error {
+	if err := disarmStart(env); err != nil {
+		return err
+	}
+	return env.FS.Remove(TrialPath)
 }
 
 // revert takes a trial back. The caller holds the lock.
@@ -110,14 +131,14 @@ func revert(ctx context.Context, env *Env, reg Registry, t *Trial) error {
 	if err != nil {
 		return err
 	}
-	return env.FS.Remove(TrialPath)
+	return forget(env)
 }
 
 // Watch waits for the end of a trial and then takes the change back, unless it
 // was confirmed. It is the body of a process of its own.
 //
 // A change that is made only once also returns when the computer shuts down,
-// which stop announces. Other changes are kept then.
+// which stop announces. Others are kept then, or return at the next start.
 func Watch(ctx context.Context, env *Env, reg Registry, id string, stop <-chan struct{}) error {
 	log := env.Log.With("category", logging.Operation, "operation", "trial", "trial", id)
 	var ender Ender
@@ -216,7 +237,7 @@ func (e *endTrial) Plan(context.Context, *Env) (Plan, error) {
 
 func (e *endTrial) Apply(ctx context.Context, env *Env) error {
 	if e.id == TrialKeep {
-		return env.FS.Remove(TrialPath)
+		return forget(env)
 	}
 	return revert(ctx, env, e.reg, e.t)
 }
