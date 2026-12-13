@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -101,6 +102,8 @@ type Record struct {
 	Header
 	Files []Entry
 	Ended time.Time // zero if DAST did not live to see the end
+	// Running means that DAST, perhaps in another window, is copying now.
+	Running bool
 }
 
 type recordLine struct {
@@ -129,6 +132,7 @@ func (h History) Begin(head Header) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) // shows that it runs
 	w := &Writer{ID: id, f: f}
 	w.add(recordLine{Head: &head})
 	if w.Err == nil {
@@ -221,10 +225,16 @@ func (h History) Load() (out []Record, damaged int, err error) {
 
 func (h History) read(id string) (Record, error) {
 	r := Record{ID: id}
-	b, err := os.ReadFile(h.file(id))
+	f, err := os.Open(h.file(id))
 	if err != nil {
 		return r, err
 	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return r, err
+	}
+	r.Running = errors.Is(unix.Flock(int(f.Fd()), unix.LOCK_SH|unix.LOCK_NB), unix.EWOULDBLOCK)
 	in, first := bufio.NewReader(bytes.NewReader(b)), true
 	for {
 		line, err := in.ReadBytes('\n')

@@ -1,6 +1,9 @@
 package ui
 
-import "runtime"
+import (
+	"context"
+	"runtime"
+)
 
 // Item is a menu entry with a short status.
 type Item struct{ Label, Detail string }
@@ -13,6 +16,18 @@ type Field struct {
 	Options []string
 	Secret  bool // not shown while typing
 	Check   func(string) error
+}
+
+// Action is an extra choice under a letter.
+type Action struct {
+	Key   rune
+	Label string
+}
+
+// Status is a moment of something that takes long.
+type Status struct {
+	Line string // the most important, on one line
+	Doc  Document
 }
 
 // Frontend draws screens. Screens are ordinary functions that call these
@@ -32,6 +47,14 @@ type Frontend interface {
 	// Checklist lets the user switch items on and off. It returns the new
 	// state, or false if cancelled.
 	Checklist(title, intro string, items []Item, on []bool) ([]bool, bool)
+	// Pick is a menu for walking through long lists. Entries with a place in
+	// marks can be marked, which changes marks; nil means none. It returns
+	// the index of the opened entry and key 0, the key of an action, or
+	// index -1 and key 0 for "back".
+	Pick(title, intro string, items []Item, marks []bool, actions []Action) (key rune, n int)
+	// Progress shows what state returns again and again while run works. The
+	// context of run ends when the user cancels or quits.
+	Progress(state func() Status, run func(context.Context))
 	// Confirm shows a plan. The default answer is no. If phrase is set, the
 	// user must type it; what was typed is returned.
 	Confirm(doc Document, action, phrase string) (typed string, ok bool)

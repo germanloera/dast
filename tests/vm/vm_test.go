@@ -123,7 +123,7 @@ func detection(t *testing.T, m *machine) {
 func dryRun(t *testing.T, m *machine) {
 	m.mark()
 	for _, u := range []string{"root", "bob"} {
-		out := m.sh(u, `printf '`+menu("Settings")+`\ntext\nno\n9\ndebug\n\n`+menu("Backup & Restore")+`\n1\n1\n\n\n\n\n0\n0\n' | dast --dry-run --text`)
+		out := m.sh(u, `printf '`+menu("Settings")+`\ntext\nno\n9\ndebug\n\n\n`+menu("Backup & Restore")+`\n1\n1\n\n\n\n\n0\n0\n' | dast --dry-run --text`)
 		has(t, out, "Dry run - this would happen", "/etc/dast/config.json", "Back up ")
 	}
 	if c := m.changed(); c != "" {
@@ -200,6 +200,7 @@ func sudoUser(t *testing.T, m *machine) {
 	x.answer("Colors", "")
 	x.answer("Time limit", "9")
 	x.answer("Log level", "")
+	x.answer("Parallel files", "")
 	x.answer("assword", password)
 	x.expect("/etc/dast/config.json")
 	x.answer("[no]: ", "yes")
@@ -240,6 +241,7 @@ func noRights(t *testing.T, m *machine) {
 	x.answer("Colors", "")
 	x.answer("Time limit", "30")
 	x.answer("Log level", "")
+	x.answer("Parallel files", "")
 	if _, err := m.try("root", "grep -q '^ID=ubuntu' /etc/os-release"); err != nil {
 		x.answer("assword", password) // Ubuntu's sudo refuses without asking
 	}

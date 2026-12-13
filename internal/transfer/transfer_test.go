@@ -3,7 +3,6 @@ package transfer
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,7 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,165 +18,25 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/germanloera/dast/internal/fsx"
 	"github.com/germanloera/dast/internal/remote"
+	"github.com/germanloera/dast/tests/sshbox"
 )
 
 func init() { waits = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond} }
 
-const openssh = "/usr/lib/openssh/sftp-server"
+type box struct{ *sshbox.Box }
 
-// box is an SSH server inside the test. Commands run as the test's user.
-type box struct {
-	remote.Server
-	home    string
-	hosts   remote.Hosts
-	noSFTP  bool
-	noShell bool
-	library bool // use the SFTP server of the library instead of OpenSSH's
-	// custom answers a subsystem or command instead of the real one.
-	custom func(ssh.Channel, string) bool
-	// cut ends the connection after so many bytes in both directions.
-	cut   atomic.Int64
-	conns atomic.Int32
-}
-
-type cutter struct {
-	net.Conn
-	b *box
-}
-
-func (c cutter) pass(n int) error {
-	if c.b.cut.Load() > 0 && c.b.cut.Add(-int64(n)) <= 0 {
-		c.b.cut.Store(0)
-		c.Close()
-		return io.ErrClosedPipe
-	}
-	return nil
-}
-
-func (c cutter) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
-	if e := c.pass(n); e != nil {
-		return 0, e
-	}
-	return n, err
-}
-
-func (c cutter) Write(p []byte) (int, error) {
-	if e := c.pass(len(p)); e != nil {
-		return 0, e
-	}
-	return c.Conn.Write(p)
-}
-
-func newBox(t *testing.T) *box {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
-	_, port, _ := net.SplitHostPort(l.Addr().String())
-	b := &box{home: t.TempDir()}
-	b.Alias, b.Host, b.User = "box", "127.0.0.1", "ana"
-	b.Port, _ = strconv.Atoi(port)
-	_, k, _ := ed25519.GenerateKey(rand.Reader)
-	key, _ := ssh.NewSignerFromKey(k)
-	f := fsx.New(t.TempDir())
-	os.MkdirAll(f.Host("/me"), 0o755)
-	b.hosts = remote.Hosts{FS: f, Dir: "/me/.ssh"}
-	cfg := &ssh.ServerConfig{PasswordCallback: func(_ ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
-		if string(p) == "pw" {
-			return nil, nil
-		}
-		return nil, errors.New("no")
-	}}
-	cfg.AddHostKey(key)
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			b.conns.Add(1)
-			go b.serve(cutter{c, b}, cfg)
-		}
-	}()
-	id, err := b.hosts.Identify(t.Context(), b.Server)
-	if err == nil {
-		err = b.hosts.Trust(id)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
-func (b *box) serve(conn net.Conn, cfg *ssh.ServerConfig) {
-	c, chans, reqs, err := ssh.NewServerConn(conn, cfg)
-	if err != nil {
-		conn.Close()
-		return
-	}
-	defer c.Close()
-	go ssh.DiscardRequests(reqs)
-	for n := range chans {
-		ch, rs, err := n.Accept()
-		if err != nil {
-			return
-		}
-		go func() {
-			for r := range rs {
-				var p struct{ Text string }
-				ssh.Unmarshal(r.Payload, &p)
-				sub := r.Type == "subsystem"
-				if sub && b.noSFTP || !sub && (r.Type != "exec" || b.noShell) {
-					r.Reply(false, nil)
-					continue
-				}
-				r.Reply(true, nil)
-				if b.custom != nil && b.custom(ch, p.Text) {
-					ch.SendRequest("exit-status", false, ssh.Marshal(struct{ S uint32 }{0}))
-					ch.Close()
-					continue
-				}
-				code := struct{ S uint32 }{}
-				if _, err := os.Stat(openssh); sub && (b.library || err != nil) {
-					s, _ := sftp.NewServer(ch, sftp.WithServerWorkingDirectory(b.home))
-					s.Serve()
-				} else {
-					cmd := exec.Command("/bin/sh", "-c", p.Text)
-					if sub {
-						cmd = exec.Command(openssh)
-					}
-					cmd.Dir = b.home
-					cmd.Env = []string{"HOME=" + b.home, "PATH=/usr/bin:/bin"}
-					cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
-					// Not cmd.Stdin: Wait would wait for the client to close.
-					in, _ := cmd.StdinPipe()
-					go func() { io.Copy(in, ch); in.Close() }()
-					if cmd.Run() != nil {
-						code.S = 1
-					}
-				}
-				ch.SendRequest("exit-status", false, ssh.Marshal(code))
-				ch.Close()
-			}
-		}()
-	}
-}
+func newBox(t *testing.T) *box { return &box{sshbox.New(t)} }
 
 func (b *box) dial(scp bool) Dial {
 	return func(ctx context.Context) (Far, error) {
-		c, err := b.hosts.Connect(ctx, b.Server, remote.Auth{Password: "pw"})
+		c, err := b.Hosts.Connect(ctx, b.Server, remote.Auth{Password: sshbox.Password})
 		if err != nil {
 			return nil, err
 		}
@@ -306,7 +164,7 @@ func each(t *testing.T, f func(t *testing.T, b *box, j Job, src, dst string)) {
 		for _, up := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s upload=%v", way, up), func(t *testing.T) {
 				b := newBox(t)
-				b.library = way == "library"
+				b.Library = way == "library"
 				if _, err := exec.LookPath("scp"); err != nil && way == "scp" {
 					t.Skip("no scp here that could play the server")
 				}
@@ -507,8 +365,8 @@ func TestBrokenLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b.cut.Store(at)
-			before := b.conns.Load()
+			b.Cut.Store(at)
+			before := b.Conns.Load()
 			r := &Run{Plans: []*Plan{p}, Dials: []Dial{b.dial(j.Options.SCP)}, Parallel: 2}
 			r.Prepare()
 			r.Do(t.Context())
@@ -517,13 +375,13 @@ func TestBrokenLine(t *testing.T) {
 				maps.DeleteFunc(got, func(k, _ string) bool { return strings.Contains(k, ".dast-") })
 			}
 			sameTree(t, got, want)
-			if b.conns.Load() == before && at < 11<<20 {
+			if b.Conns.Load() == before && at < 11<<20 {
 				t.Errorf("the line did not break at %d", at)
 			}
 			if s := r.Progress()[0]; s.Files != 3 || s.Failed != 0 || s.Bytes != p.Bytes {
 				t.Errorf("progress %+v of %d; %s", s, p.Bytes, states(p))
 			}
-			b.cut.Store(0)
+			b.Cut.Store(0)
 		}
 	})
 }
@@ -539,11 +397,11 @@ func TestContinue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		b.cut.Store(24 << 20)
+		b.Cut.Store(24 << 20)
 		r := &Run{Plans: []*Plan{p}, Parallel: 1}
 		r.Prepare()
 		r.Do(t.Context())
-		b.cut.Store(0)
+		b.Cut.Store(0)
 		if p.Items[0].State != Done || p.Items[1].State != Stopped || r.Parts() != 1 {
 			t.Fatal(states(p))
 		}
@@ -676,15 +534,15 @@ func TestFullDisk(t *testing.T) {
 	src, dst := t.TempDir(), t.TempDir()
 	write(t, src+"/big", noise(3<<20), 0o644)
 	write(t, src+"/small", "small", 0o644)
-	if _, err := os.Stat(openssh); err != nil {
+	if _, err := os.Stat(sshbox.OpenSSH); err != nil {
 		t.Skip("needs the SFTP server of OpenSSH")
 	}
-	b.custom = func(ch ssh.Channel, what string) bool {
+	b.Custom = func(ch ssh.Channel, what string) bool {
 		if what != "sftp" {
 			return false
 		}
-		cmd := exec.Command("/bin/bash", "-c", "trap '' XFSZ; ulimit -f 1024; exec "+openssh)
-		cmd.Dir, cmd.Stdout = b.home, ch
+		cmd := exec.Command("/bin/bash", "-c", "trap '' XFSZ; ulimit -f 1024; exec "+sshbox.OpenSSH)
+		cmd.Dir, cmd.Stdout = b.Home, ch
 		in, _ := cmd.StdinPipe()
 		go func() { io.Copy(in, ch); in.Close() }()
 		cmd.Run()
@@ -699,7 +557,7 @@ func TestFullDisk(t *testing.T) {
 
 func TestWithoutShell(t *testing.T) {
 	b := newBox(t)
-	b.noShell = true
+	b.NoShell = true
 	src, dst := t.TempDir(), t.TempDir()
 	text := noise(1 << 20)
 	write(t, src+"/f", text, 0o644)
@@ -713,7 +571,7 @@ func TestWithoutShell(t *testing.T) {
 	if _, err := b.dial(true)(t.Context()); !errors.Is(err, ErrNoShell) {
 		t.Error(err)
 	}
-	b.noSFTP = true
+	b.NoSFTP = true
 	if _, err := b.dial(false)(t.Context()); !errors.Is(err, ErrNoSFTP) {
 		t.Error(err)
 	}
@@ -818,7 +676,7 @@ func TestHostileSFTP(t *testing.T) {
 	} {
 		t.Run(h.names[0], func(t *testing.T) {
 			b := newBox(t)
-			b.noShell, b.custom = true, h.serve
+			b.NoShell, b.Custom = true, h.serve
 			top := t.TempDir()
 			dst := top + "/a/b"
 			p, err := b.plan(t, Job{Sources: []string{"/dir"}, Base: dst, Options: Options{Verify: true}}, nil)
@@ -870,7 +728,7 @@ func TestHostileSCP(t *testing.T) {
 			b := newBox(t)
 			src, dst := t.TempDir(), t.TempDir()
 			write(t, src+"/f", "abc", 0o644)
-			b.custom = func(ch ssh.Channel, cmd string) bool {
+			b.Custom = func(ch ssh.Channel, cmd string) bool {
 				if !strings.Contains(cmd, "exec scp") {
 					return false
 				}
@@ -892,7 +750,7 @@ func TestCorruption(t *testing.T) {
 	b := newBox(t)
 	src, dst := t.TempDir(), t.TempDir()
 	write(t, src+"/f", "abc", 0o644)
-	b.custom = func(ch ssh.Channel, cmd string) bool {
+	b.Custom = func(ch ssh.Channel, cmd string) bool {
 		if strings.Contains(cmd, "exec sha256sum") {
 			fmt.Fprintf(ch, "%s  -\n", strings.Repeat("ab", 32))
 			return true
@@ -921,13 +779,13 @@ func TestIdentityAfterBreak(t *testing.T) {
 	dials := 0
 	dial := func(ctx context.Context) (Far, error) {
 		dials++
-		c, err := b.hosts.Connect(ctx, remote.Server{Alias: "box", Host: b.Host, Port: other.Port, User: "ana"}, remote.Auth{Password: "pw"})
+		c, err := b.Hosts.Connect(ctx, remote.Server{Alias: "box", Host: b.Host, Port: other.Port, User: "ana"}, remote.Auth{Password: sshbox.Password})
 		if err != nil {
 			return nil, err
 		}
 		return OpenSFTP(ctx, c)
 	}
-	b.cut.Store(4 << 20)
+	b.Cut.Store(4 << 20)
 	r := &Run{Plans: []*Plan{p}, Dials: []Dial{dial}, Parallel: 1}
 	r.Prepare()
 	r.Do(t.Context())

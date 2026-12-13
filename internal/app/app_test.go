@@ -106,19 +106,43 @@ func menuKey(label string) rune {
 }
 
 func TestSettingsAndEndOfInput(t *testing.T) {
-	a, out := newText(t, false, menu("Settings"), "text", "", "500", "5", "", "yes", "", "") // input ends in a menu
+	a, out := newText(t, false, menu("Settings"), "text", "", "500", "5", "", "9", "2", "yes", "", "") // input ends in a menu
 	expect(t, script(t, a, out), "Not accepted: enter a whole number from 1 to 60", "Please confirm", "Done")
 	c, _ := config.Load(a.Host.FS, "")
-	if c.Interface != "text" || c.ProbeTimeout != 5 || a.Config != c {
+	if c.Interface != "text" || c.ProbeTimeout != 5 || c.Parallel != 2 || a.Config != c {
 		t.Fatalf("%+v", c)
 	}
 }
 
 func TestDryRunChangesNothing(t *testing.T) {
-	a, out := newText(t, true, menu("Settings"), "text", "", "", "", "", "0")
+	a, out := newText(t, true, menu("Settings"), "text", "", "", "", "", "", "0")
 	expect(t, script(t, a, out), "nothing is changed", "Dry run - this would happen", "/etc/dast/config.json")
 	if a.Host.FS.Exists("/etc/dast") || a.Host.FS.Exists("/var/lib/dast") {
 		t.Fatal("dry run changed the system")
+	}
+}
+
+// watch returns a function that waits until a text is on the screen.
+func watch(t *testing.T, scr tcell.SimulationScreen) func(string) {
+	content := func() string {
+		var b strings.Builder
+		w, h := scr.Size()
+		for y := range h {
+			b.WriteByte('\n')
+			for x := range w {
+				r, _, _, _ := scr.GetContent(x, y)
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	return func(s string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); !strings.Contains(content(), s); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%q not shown:%s", s, content())
+			}
+		}
 	}
 }
 
@@ -131,31 +155,13 @@ func TestFullScreen(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- front.Run(a.Main) }()
 
-	content := func() string {
-		var b strings.Builder
-		for y := range 24 {
-			b.WriteByte('\n')
-			for x := range 80 {
-				r, _, _, _ := scr.GetContent(x, y)
-				b.WriteRune(r)
-			}
-		}
-		return b.String()
-	}
-	wait := func(s string) {
-		t.Helper()
-		for end := time.Now().Add(5 * time.Second); !strings.Contains(content(), s); time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("%q not shown:%s", s, content())
-			}
-		}
-	}
+	wait := watch(t, scr)
 	key := func(k tcell.Key, r rune) { scr.InjectKey(k, r, tcell.ModNone) }
 
 	wait("System Overview")
 	key(tcell.KeyRune, menuKey("Settings"))
 	wait("Settings for all users")
-	for range 4 {
+	for range 5 {
 		key(tcell.KeyTab, 0)
 	}
 	key(tcell.KeyEnter, 0)
@@ -168,7 +174,7 @@ func TestFullScreen(t *testing.T) {
 	}
 	key(tcell.KeyRune, menuKey("Settings"))
 	wait("Settings for all users")
-	for range 4 {
+	for range 5 {
 		key(tcell.KeyTab, 0)
 	}
 	key(tcell.KeyEnter, 0)

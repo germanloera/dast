@@ -273,9 +273,21 @@ func (a *App) connect(s *remote.Server, saved bool) (*remote.Client, bool) {
 		a.message("Dry run", "The server is known. DAST would now log in as "+s.User+".")
 		return nil, false
 	}
+	c, _, ok := a.login(s, saved, nil)
+	return c, ok
+}
+
+// used is a way to log in that worked for another server just before.
+type used struct {
+	label string
+	auth  remote.Auth
+}
+
+// login asks how to log in to a server whose identity was checked, and does it.
+func (a *App) login(s *remote.Server, saved bool, before *used) (*remote.Client, *used, bool) {
 	keys, ok := a.localKeys()
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 	var items []ui.Item
 	var auth []func() (remote.Auth, bool)
@@ -304,20 +316,23 @@ func (a *App) connect(s *remote.Server, saved bool) (*remote.Client, bool) {
 	if remote.HasAgent() {
 		add(false, "Keys of the ssh-agent", "already unlocked in this session", func() (remote.Auth, bool) { return remote.Auth{Agent: true}, true })
 	}
+	if before != nil {
+		add(true, before.label, "the same as for the server before", func() (remote.Auth, bool) { return before.auth, true })
+	}
 	n, ok := a.UI.Menu("How do you log in to "+s.String()+"?", "", items, "Cancel")
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 	x, ok := auth[n]()
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 	c, ok := online(a, "Logging in to "+s.Host, func(ctx context.Context) (*remote.Client, error) { return a.hosts().Connect(ctx, *s, x) })
 	if ok {
 		a.Log.Info("logged in to a server", "category", logging.Security, "server", s.String())
-		a.seen(s, saved)
+		a.seen(s, saved && !a.DryRun)
 	}
-	return c, ok
+	return c, &used{items[n].Label, x}, ok
 }
 
 // seen notes a successful connection in the profile.

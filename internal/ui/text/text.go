@@ -4,11 +4,15 @@ package text
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/germanloera/dast/internal/ui"
 )
@@ -234,6 +238,102 @@ func (f *Frontend) Checklist(title, intro string, items []ui.Item, on []bool) ([
 			on[n-1] = !on[n-1]
 		}
 	}
+}
+
+// Pick implements ui.Frontend.
+func (f *Frontend) Pick(title, intro string, items []ui.Item, marks []bool, actions []ui.Action) (rune, int) {
+	filter := ""
+	for {
+		f.title(title)
+		if intro != "" {
+			fmt.Fprintln(f.out, ui.Clean(intro))
+		}
+		matches := 0
+		for n, i := range items {
+			if !i.Match(filter) {
+				continue
+			}
+			if matches++; matches > maxListed {
+				continue
+			}
+			mark := ""
+			if marks != nil {
+				mark = "[ ] "
+				if marks[n] {
+					mark = "[x] "
+				}
+			}
+			fmt.Fprintf(f.out, "%4d. %s%s  %s\n", n+1, mark, ui.Clean(i.Label), ui.Clean(i.Detail))
+		}
+		if matches > maxListed {
+			fmt.Fprintf(f.out, "Only the first %d of %d are listed. Enter /text to show only matching entries.\n", maxListed, matches)
+		}
+		help := "Number to open"
+		if marks != nil {
+			help += ", m and numbers to mark"
+		}
+		for _, a := range actions {
+			help += fmt.Sprintf(", %c %s", a.Key, strings.ToLower(a.Label))
+		}
+		s := f.ask(help + ", 0 back: ")
+		if t, ok := strings.CutPrefix(s, "/"); ok {
+			filter = strings.TrimSpace(t)
+			continue
+		}
+		if t, ok := strings.CutPrefix(s, "m"); ok && marks != nil {
+			for _, w := range strings.FieldsFunc(t, func(r rune) bool { return r == ' ' || r == ',' }) {
+				n, err := strconv.Atoi(w)
+				if err != nil || n < 1 || n > len(items) {
+					fmt.Fprintf(f.out, "%q is not a number from 1 to %d.\n", ui.Clean(w), len(items))
+					break
+				}
+				marks[n-1] = !marks[n-1]
+			}
+			continue
+		}
+		for _, a := range actions {
+			if s == string(a.Key) {
+				return a.Key, -1
+			}
+		}
+		n, err := strconv.Atoi(s)
+		switch {
+		case err == nil && n == 0:
+			return 0, -1
+		case err == nil && n >= 1 && n <= len(items):
+			return 0, n - 1
+		case s != "":
+			fmt.Fprintf(f.out, "%q is not one of the choices.\n", ui.Clean(s))
+		}
+	}
+}
+
+// tick is the time between two lines of progress.
+var tick = 3 * time.Second
+
+// Progress implements ui.Frontend. Ctrl-C cancels run instead of ending DAST.
+func (f *Frontend) Progress(state func() ui.Status, run func(context.Context)) {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	fmt.Fprintf(f.out, "\n%s (Ctrl-C cancels)\n", ui.Clean(state().Doc.Title))
+	end, quiet := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(quiet)
+		last := ""
+		for {
+			select {
+			case <-end:
+				return
+			case <-time.After(tick):
+			}
+			if l := ui.Clean(state().Line); l != last {
+				fmt.Fprintln(f.out, l)
+				last = l
+			}
+		}
+	}()
+	defer func() { close(end); <-quiet }()
+	run(ctx)
 }
 
 // Confirm implements ui.Frontend.

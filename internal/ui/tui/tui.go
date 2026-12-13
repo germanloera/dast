@@ -2,9 +2,11 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -231,6 +233,142 @@ func (f *Frontend) Checklist(title, intro string, items []ui.Item, on []bool) ([
 	return on, true
 }
 
+type picked struct {
+	key rune
+	n   int
+}
+
+// Pick implements ui.Frontend.
+func (f *Frontend) Pick(title, intro string, items []ui.Item, marks []bool, actions []ui.Action) (rune, int) {
+	hint := "Enter open   "
+	if marks != nil {
+		hint += "Space mark   "
+	}
+	for _, a := range actions {
+		hint += string(a.Key) + " " + strings.ToLower(a.Label) + "   "
+	}
+	p := present(f, hint+"/ filter   Esc back", func(answer func(picked)) tview.Primitive {
+		l := f.list(title)
+		w := ui.LabelWidth(items)
+		var shown []int
+		label := func(k int) string {
+			mark := ""
+			if marks != nil {
+				mark = "[ ] "
+				if marks[k] {
+					mark = "[x] "
+				}
+			}
+			return mark + items[k].Row(w, true)
+		}
+		fill := func(filter string) {
+			l.Clear()
+			shown = shown[:0]
+			for k, i := range items {
+				if i.Match(filter) {
+					shown = append(shown, k)
+					l.AddItem(label(k), "", 0, func() { answer(picked{0, k}) })
+				}
+			}
+		}
+		fill("")
+		l.SetDoneFunc(func() { answer(picked{0, -1}) })
+		in := tview.NewInputField().SetLabel(" Filter: ")
+		in.SetFieldStyle(tcell.StyleDefault.Underline(true))
+		in.SetChangedFunc(fill)
+		in.SetDoneFunc(func(k tcell.Key) {
+			if k == tcell.KeyEscape {
+				in.SetText("")
+			}
+			f.app.SetFocus(l)
+		})
+		l.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
+			if e.Key() != tcell.KeyRune {
+				return e
+			}
+			switch r := e.Rune(); {
+			case r == '/':
+				f.app.SetFocus(in)
+			case r == ' ' && marks != nil && len(shown) > 0:
+				at := l.GetCurrentItem()
+				k := shown[at]
+				marks[k] = !marks[k]
+				l.SetItemText(at, label(k), "")
+				l.SetCurrentItem(min(at+1, len(shown)-1))
+			default:
+				for _, a := range actions {
+					if r == a.Key {
+						answer(picked{a.Key, -1})
+					}
+				}
+			}
+			return nil
+		})
+		t := tview.NewTextView().SetText(ui.Clean(intro)).SetWordWrap(true)
+		t.SetBorderPadding(0, 0, 2, 2)
+		return tview.NewFlex().SetDirection(tview.FlexRow).AddItem(t, 2, 0, false).AddItem(l, 0, 1, true).AddItem(in, 1, 0, false)
+	})
+	return p.key, p.n
+}
+
+// Progress implements ui.Frontend.
+func (f *Frontend) Progress(state func() ui.Status, run func(context.Context)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const hint = "Up/Down scroll   c cancel"
+	var t *tview.TextView
+	asked := false
+	draw := func() {
+		x, y := t.GetScrollOffset()
+		t.SetText(f.layout(state().Doc)).ScrollTo(x, y)
+	}
+	f.update(func() {
+		t = f.view(state().Doc, true)
+		t.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
+			switch {
+			case e.Key() == tcell.KeyRune && e.Rune() == 'c' || e.Key() == tcell.KeyEscape:
+				// A second key press confirms.
+				if asked = !asked; asked {
+					f.footer.SetText(" Press c again to cancel, any other key to go on")
+				} else {
+					f.footer.SetText(" Cancelling ...")
+					cancel()
+				}
+				return nil
+			case asked:
+				asked = false
+				f.footer.SetText(" " + hint)
+				return nil
+			}
+			return e
+		})
+		f.set(t, hint)
+	})
+	end, quiet := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(quiet)
+		for {
+			select {
+			case <-end:
+				return
+			case <-f.closed:
+				cancel()
+				return
+			case <-time.After(300 * time.Millisecond):
+				go f.app.QueueUpdateDraw(draw) // nobody takes it once the interface is closed
+			}
+		}
+	}()
+	run(ctx)
+	close(end)
+	<-quiet
+	select {
+	case <-f.closed:
+		ui.Quit()
+	default:
+	}
+}
+
 func (f *Frontend) selected() tcell.Style {
 	if f.color {
 		return tcell.StyleDefault.Foreground(tcell.ColorBlack).Background(tcell.ColorTeal)
@@ -240,6 +378,13 @@ func (f *Frontend) selected() tcell.Style {
 
 func (f *Frontend) view(d ui.Document, wrap bool) *tview.TextView {
 	t := tview.NewTextView().SetDynamicColors(true).SetWrap(wrap).SetWordWrap(wrap)
+	t.SetText(f.layout(d))
+	titled(t.Box, d.Title)
+	return t
+}
+
+// layout returns the text of a document for a view.
+func (f *Frontend) layout(d ui.Document) string {
 	var b strings.Builder
 	for i, l := range d.Lines() {
 		if i == 0 && l.Text == "" {
@@ -251,9 +396,7 @@ func (f *Frontend) view(d ui.Document, wrap bool) *tview.TextView {
 		}
 		b.WriteString(s + "\n")
 	}
-	t.SetText(b.String())
-	titled(t.Box, d.Title)
-	return t
+	return b.String()
 }
 
 // Show implements ui.Frontend.

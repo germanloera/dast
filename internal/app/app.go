@@ -60,6 +60,7 @@ func init() {
 		{"Users & Groups", (*App).users},
 		{"Services", (*App).services},
 		{"Security & SSH", (*App).security},
+		{"SCP - Secure Copy", (*App).transfers},
 		{"Backup & Restore", (*App).backups},
 		{"DAST Logs", (*App).logs},
 		{"Settings", (*App).settings},
@@ -441,7 +442,7 @@ func (a *App) logs() {
 		}
 		v, ok := a.UI.Form("Filter the log", "Leave everything as it is to see all entries.", []ui.Field{
 			{Label: "Lowest level", Value: "debug", Options: config.LogLevels},
-			{Label: "Category", Value: "all", Options: []string{"all", logging.Operation, logging.Backup, logging.Settings, logging.Security, logging.System}},
+			{Label: "Category", Value: "all", Options: []string{"all", logging.Operation, logging.Backup, logging.Settings, logging.Security, logging.Transfer, logging.System}},
 			{Label: "Contains", Value: ""},
 		})
 		if !ok {
@@ -496,12 +497,14 @@ func (a *App) settings() {
 		{Label: "Colors", Value: yn[c.Color], Options: []string{"yes", "no"}},
 		{Label: "Time limit", Value: strconv.Itoa(c.ProbeTimeout), Help: "seconds each system check may take, from 1 to 60", Check: validation.IntRange(1, 60)},
 		{Label: "Log level", Value: c.LogLevel, Options: config.LogLevels},
+		{Label: "Parallel files", Value: strconv.Itoa(c.Parallel), Help: "how many files are copied at the same time, from 1 to 8", Check: validation.IntRange(1, 8)},
 	})
 	if !ok {
 		return
 	}
 	c.Interface, c.Color, c.LogLevel = v[0], v[1] == "yes", v[3]
 	c.ProbeTimeout, _ = strconv.Atoi(v[2]) // checked by the form
+	c.Parallel, _ = strconv.Atoi(v[4])
 	if _, ok := a.change(builtin.SettingsSave, "Save", c); ok {
 		a.Config, _ = config.Load(a.Host.FS, a.UserPath)
 		if a.Host.FS.Exists(a.UserPath) {

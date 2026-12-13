@@ -27,6 +27,7 @@ const (
 	Security  = "security"
 	Operation = "operation"
 	Settings  = "settings"
+	Transfer  = "transfer"
 )
 
 const rotateAt = 5 << 20

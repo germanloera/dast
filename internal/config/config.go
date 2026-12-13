@@ -33,6 +33,7 @@ type Config struct {
 	Color        bool   `json:"color"`
 	ProbeTimeout int    `json:"probe_timeout_seconds"`
 	LogLevel     string `json:"log_level"`
+	Parallel     int    `json:"parallel_files"`
 }
 
 // Validate checks all values.
@@ -46,6 +47,9 @@ func (c Config) Validate() error {
 	}
 	if c.ProbeTimeout < 1 || c.ProbeTimeout > 60 {
 		errs = append(errs, errors.New("probe_timeout_seconds must be from 1 to 60"))
+	}
+	if c.Parallel < 1 || c.Parallel > 8 {
+		errs = append(errs, errors.New("parallel_files must be from 1 to 8"))
 	}
 	return errors.Join(errs...)
 }
