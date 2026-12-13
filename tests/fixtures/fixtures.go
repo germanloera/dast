@@ -139,6 +139,7 @@ var Distributions = map[string]Tree{
 		"/usr/share/xsessions/cinnamon.desktop":         "[Desktop Entry]\nName=Cinnamon\nExec=cinnamon-session-cinnamon\nTryExec=/usr/bin/cinnamon\nDesktopNames=X-Cinnamon\n[Desktop Action x]\nExec=wrong\n",
 		"/usr/share/xsessions/stale.desktop":            "[Desktop Entry]\nName=Removed\nExec=env A=b /usr/bin/startgone --now\n",
 		"/usr/bin/cinnamon":                             "exec",
+		"/usr/bin/Xorg":                                 "exec",
 		"/usr/bin/cinnamon-session-cinnamon":            "exec",
 	},
 	"lmde": {

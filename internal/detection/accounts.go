@@ -120,7 +120,9 @@ type Desktop struct {
 	DefaultSession  string           `json:"default_session,omitempty"`
 	DefaultSource   string           `json:"default_source,omitempty"`
 	Logins          []Login          `json:"logins"`
-	GraphicalBoot   string           `json:"graphical_boot"`
+	// Greeter is set while a login screen is shown.
+	Greeter       bool   `json:"greeter"`
+	GraphicalBoot string `json:"graphical_boot"`
 }
 
 // DesktopSession is a session definition. Usable means its program exists.
@@ -131,6 +133,7 @@ type DesktopSession struct {
 	Type    string `json:"type"`
 	Program string `json:"program"`
 	Usable  bool   `json:"usable"`
+	Problem string `json:"problem,omitempty"` // why it is not usable
 }
 
 // DisplayManager is an installed graphical login manager.
@@ -149,12 +152,17 @@ type Login struct {
 	Seat    string `json:"seat,omitempty"`
 	Remote  bool   `json:"remote"`
 	Active  bool   `json:"active"`
+	Class   string `json:"class"`
 }
 
 var displayManagers = []struct{ tool, unit, process string }{
 	{"gdm3", "gdm", "gdm3"}, {"sddm", "sddm", "sddm"}, {"lightdm", "lightdm", "lightdm"},
-	{"lxdm", "lxdm", "lxdm"}, {"xdm", "xdm", "xdm"}, {"slim", "slim", "slim"}, {"greetd", "greetd", "greetd"},
+	{"lxdm", "lxdm", "lxdm"}, {"xdm", "xdm", "xdm"}, {"wdm", "wdm", "wdm"}, {"slim", "slim", "slim"}, {"greetd", "greetd", "greetd"},
 }
+
+// ReadDesktop reads only what concerns graphical sessions. h needs no more
+// than its files and commands.
+func ReadDesktop(ctx context.Context, h *Host) (Desktop, Check) { return probeDesktop(ctx, h) }
 
 func probeDesktop(ctx context.Context, h *Host) (Desktop, Check) {
 	c := Check{Status: OK}
@@ -233,7 +241,18 @@ func (h *Host) session(p, typ string) DesktopSession {
 			s.Program = execProgram(v)
 		}
 	}
-	s.Usable = s.Program != "" && h.programExists(s.Program) && (try == "" || h.programExists(strings.Trim(try, `"`)))
+	try = strings.Trim(try, `"`)
+	switch {
+	case s.Program == "":
+		s.Problem = "its definition names no program"
+	case !h.programExists(s.Program):
+		s.Problem = s.Program + " is missing"
+	case try != "" && !h.programExists(try):
+		s.Problem = try + " is missing"
+	case typ == "x11" && !h.HasTool("Xorg"):
+		s.Problem = "the X server (Xorg) is missing"
+	}
+	s.Usable = s.Problem == ""
 	return s
 }
 
@@ -259,29 +278,48 @@ func (h *Host) programExists(p string) bool {
 // defaultSession reads the session configured for the default display manager.
 // Each one stores it differently, and some have no system-wide default.
 func (h *Host) defaultSession(dm string) (session, source string) {
-	ini := func(key string, files ...string) {
+	// last returns the value that counts in a list of files: later ones win.
+	last := func(section, key string, files ...string) (value, from string) {
 		for _, p := range files {
+			in := ""
 			for _, l := range strings.Split(h.FS.ReadString(p), "\n") {
-				k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
-				if ok && strings.TrimSpace(k) == key && strings.TrimSpace(v) != "" {
-					session, source = strings.TrimSuffix(path.Base(strings.TrimSpace(v)), ".desktop"), p // later files win
+				l = strings.TrimSpace(l)
+				if strings.HasPrefix(l, "[") {
+					in = strings.Trim(l, "[]")
+					continue
+				}
+				k, v, ok := strings.Cut(l, "=")
+				if v = strings.TrimSpace(v); ok && strings.TrimSpace(k) == key && v != "" && (section == "" || in == section) {
+					value, from = v, p
 				}
 			}
 		}
+		return
 	}
 	switch dm {
 	case "lightdm":
-		ini("user-session", slices.Concat(h.FS.Glob("/usr/share/lightdm/lightdm.conf.d/*.conf"),
+		session, source = last("", "user-session", slices.Concat(h.FS.Glob("/usr/share/lightdm/lightdm.conf.d/*.conf"),
 			h.FS.Glob("/etc/lightdm/lightdm.conf.d/*.conf"), []string{"/etc/lightdm/lightdm.conf"})...)
+	case "gdm3":
+		// GDM asks AccountsService, whose template serves users without a choice of their own.
+		session, source = last("User", "Session", "/usr/share/accountsservice/user-templates/standard", "/etc/accountsservice/user-templates/standard")
 	case "sddm":
-		// Session= under [Autologin]; otherwise SDDM preselects the last one used.
-		ini("Session", slices.Concat(h.FS.Glob("/usr/lib/sddm/sddm.conf.d/*.conf"),
-			h.FS.Glob("/etc/sddm.conf.d/*.conf"), []string{"/etc/sddm.conf"})...)
+		conf := slices.Concat(h.FS.Glob("/usr/lib/sddm/sddm.conf.d/*.conf"), h.FS.Glob("/etc/sddm.conf.d/*.conf"), []string{"/etc/sddm.conf"})
+		// A session under [Autologin] counts only together with a user.
+		if user, _ := last("Autologin", "User", conf...); user != "" {
+			session, source = last("Autologin", "Session", conf...)
+		}
 		if session == "" {
-			ini("Session", "/var/lib/sddm/state.conf")
+			session, source = last("General", "DefaultSession", conf...)
+		}
+		if session == "" {
+			session, source = last("Last", "Session", "/var/lib/sddm/state.conf") // SDDM preselects the last one used
 		}
 	}
-	return
+	if session == "" {
+		return "", ""
+	}
+	return strings.TrimSuffix(path.Base(session), ".desktop"), source
 }
 
 func (h *Host) logins(ctx context.Context, d *Desktop) error {
@@ -294,16 +332,27 @@ func (h *Host) logins(ctx context.Context, d *Desktop) error {
 		if len(f) == 0 {
 			continue
 		}
-		s, err := h.output(ctx, "loginctl", "show-session", "-p", "Name,Type,Desktop,Seat,Remote,Active,Class", "--", f[0])
+		// One option for each: unlike systemctl, loginctl takes no list and
+		// silently prints nothing.
+		var args []string
+		for _, p := range []string{"Name", "Type", "Desktop", "Seat", "Remote", "Active", "Class"} {
+			args = append(args, "-p", p)
+		}
+		s, err := h.output(ctx, "loginctl", append(append([]string{"show-session"}, args...), "--", f[0])...)
 		if err != nil {
 			continue // the session ended in the meantime
 		}
 		kv := keyValues(s)
-		if kv["Class"] != "user" {
+		if c := kv["Class"]; c != "user" && c != "greeter" {
 			continue
 		}
-		d.Logins = append(d.Logins, Login{ID: f[0], User: kv["Name"], Type: kv["Type"], Desktop: kv["Desktop"],
-			Seat: kv["Seat"], Remote: kv["Remote"] == "yes", Active: kv["Active"] == "yes"})
+		l := Login{ID: f[0], User: kv["Name"], Type: kv["Type"], Desktop: kv["Desktop"],
+			Seat: kv["Seat"], Remote: kv["Remote"] == "yes", Active: kv["Active"] == "yes", Class: kv["Class"]}
+		if l.Class == "user" {
+			d.Logins = append(d.Logins, l)
+		} else {
+			d.Greeter = true
+		}
 	}
 	return nil
 }

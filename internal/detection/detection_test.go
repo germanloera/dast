@@ -99,10 +99,10 @@ func TestCommonFacts(t *testing.T) {
 
 func TestDesktopSessionsAreVerified(t *testing.T) {
 	r := run(t, fixtures.Host(fixtures.Build(t, fixtures.Base, fixtures.Distributions["mint"], fixtures.Systemd), map[string]string{
-		"systemctl get-default":                                                    "graphical.target\n",
-		"loginctl list-sessions --no-legend --no-pager":                            "2 1000 alice seat0\n3 1000 alice\n",
-		"loginctl show-session -p Name,Type,Desktop,Seat,Remote,Active,Class -- 2": "Name=alice\nSeat=seat0\nDesktop=cinnamon\nRemote=no\nType=x11\nClass=user\nActive=yes\n",
-		"loginctl show-session -p Name,Type,Desktop,Seat,Remote,Active,Class -- 3": "Name=alice\nClass=manager\n",
+		"systemctl get-default":                         "graphical.target\n",
+		"loginctl list-sessions --no-legend --no-pager": "2 1000 alice seat0\n3 1000 alice\n",
+		"loginctl show-session -p Name -p Type -p Desktop -p Seat -p Remote -p Active -p Class -- 2": "Name=alice\nSeat=seat0\nDesktop=cinnamon\nRemote=no\nType=x11\nClass=user\nActive=yes\n",
+		"loginctl show-session -p Name -p Type -p Desktop -p Seat -p Remote -p Active -p Class -- 3": "Name=alice\nClass=manager\n",
 	}))
 	d := r.Desktop
 	if len(d.Sessions) != 2 || !d.Sessions[0].Usable || d.Sessions[0].Program != "cinnamon-session-cinnamon" ||
@@ -114,6 +114,38 @@ func TestDesktopSessionsAreVerified(t *testing.T) {
 	}
 	if len(d.DisplayManagers) != 1 || !d.DisplayManagers[0].Default {
 		t.Errorf("display managers: %+v", d.DisplayManagers)
+	}
+}
+
+func TestXSessionsNeedTheServer(t *testing.T) {
+	root := fixtures.Build(t, fixtures.Base, fixtures.Distributions["mint"], fixtures.Systemd)
+	if err := os.Remove(filepath.Join(root, "usr/bin/Xorg")); err != nil {
+		t.Fatal(err)
+	}
+	d := run(t, fixtures.Host(root, map[string]string{
+		"loginctl list-sessions --no-legend --no-pager":                                               "c1 120 lightdm seat0\n",
+		"loginctl show-session -p Name -p Type -p Desktop -p Seat -p Remote -p Active -p Class -- c1": "Name=lightdm\nSeat=seat0\nType=x11\nClass=greeter\n",
+	})).Desktop
+	if d.Sessions[0].Usable || !strings.Contains(d.Sessions[0].Problem, "Xorg") {
+		t.Errorf("%+v", d.Sessions[0])
+	}
+	if !d.Greeter || len(d.Logins) != 0 {
+		t.Errorf("a login screen is not a person: %+v", d)
+	}
+}
+
+func TestDefaultSessionOfSDDM(t *testing.T) {
+	for want, files := range map[string]fixtures.Tree{
+		"plasma": {"/etc/sddm.conf.d/kde.conf": "[Autologin]\nRelogin=false\nSession=xfce\nUser=\n", "/var/lib/sddm/state.conf": "[Last]\nUser=x\nSession=/usr/share/wayland-sessions/plasma.desktop\n"},
+		"xfce":   {"/etc/sddm.conf.d/kde.conf": "[Autologin]\nSession=xfce\nUser=alice\n", "/var/lib/sddm/state.conf": "[Last]\nSession=/usr/share/wayland-sessions/plasma.desktop\n"},
+		"lxqt":   {"/etc/sddm.conf": "[General]\nDefaultSession=lxqt.desktop\n", "/var/lib/sddm/state.conf": "[Last]\nSession=/usr/share/wayland-sessions/plasma.desktop\n"},
+		"":       {"/etc/sddm.conf": "[General]\n"},
+	} {
+		files["/etc/X11/default-display-manager"] = "/usr/bin/sddm\n"
+		d := run(t, fixtures.Host(fixtures.Build(t, fixtures.Base, files), nil)).Desktop
+		if d.DefaultSession != want || (d.DefaultSource == "") != (want == "") {
+			t.Errorf("%q from %q, want %q", d.DefaultSession, d.DefaultSource, want)
+		}
 	}
 }
 
