@@ -25,6 +25,7 @@
 | `internal/firewall` | Rules of UFW and firewalld, who can reach which port, and who made the rules in the kernel |
 | `internal/hardware`, `data/hardware` | Devices, drivers and firmware; the NVIDIA driver and its check at the start; keys for Secure Boot. The tables say which package has which file. |
 | `internal/storage` | Disks and what is on them, health, `/etc/fstab`, partitions, LVM, mirrors |
+| `internal/docker` | Docker Engine over its socket: containers, images, volumes, networks, settings, Compose, security check |
 | `internal/guard` | Brute force protection: the service and its operations |
 | `internal/authlog` | Successful logins from the journal or log files |
 | `internal/permissions` | The privileged helper and its client |
@@ -101,6 +102,10 @@ The interface never runs with more rights than the user who started it. For a pr
 
 Someone who can already run programs as you can replace your copy of DAST, as with any program you start through sudo. Install it in `/usr/local/bin`, owned by root, to avoid that.
 
+### Showing something until Ctrl-C
+
+Messages of containers can be followed as they come. Such an operation implements `Endless` and must be read-only. Its helper is started as `__helper follow`, reads one line as its request, and runs only as long as its input stays open. DAST closes the input at Ctrl-C, and the system closes it when DAST ends in any other way, so no helper stays behind. Signals alone would not do, because `sudo` may hold them back.
+
 ## File safety
 
 - Files are replaced atomically and keep owner, mode, ACLs and other attributes.
@@ -162,6 +167,22 @@ Someone who can already run programs as you can replace your copy of DAST, as wi
 - **Old marks** are wiped from the partitions before a new table is written, so that an old filesystem or RAID does not come back to life at the same place.
 - **`/etc/fstab`:** entries use the UUID. The new file is checked with `findmnt --verify` before it is written, and then used for a real mount. Faults that were there before are not blamed on the change.
 - **Mirrors:** the new disk is added before the old one is taken out.
+
+## Docker
+
+DAST talks to the Docker Engine over `/run/docker.sock` with Go's own HTTP client. Only Compose and the check of `daemon.json` run programs. Everything goes through the helper, because the socket gives the rights of root anyway.
+
+- **Looking starts nothing.** A connection to the socket would start a stopped Docker, so DAST asks the service first. Podman, which answers on the same socket, is recognised and left alone.
+- **Containers are addressed by their full ID,** never by a name that may belong to another one by now. The plan's fingerprint holds IDs, state, mounts and the ID of the image.
+- **An undo removes only what this run made.** New containers and volumes carry the label `dast.run` with a random value. For Compose, everything that was there before is written down first.
+- **Service and socket belong together.** Stopping only `docker.service` lets the next connection start it again. Before each start DAST also clears the counter of systemd that allows only three starts a minute; otherwise it could refuse the one that undoes a change.
+- **A restart of Docker stops containers.** The plan lists them one by one. DAST remembers which ran and which were paused, and brings back those that Docker does not. A container that deletes itself when it stops makes the change destructive.
+- **`daemon.json`** is edited setting by setting. Order and content of all others stay. Damaged files and settings that appear twice are refused. `dockerd --validate` finds only some mistakes, so DAST also restarts Docker, checks the containers, and otherwise brings back the old file.
+- **Addresses:** Docker avoids only ranges that the kernel uses at that moment. DAST also looks at libvirt networks that are switched off, all routing tables, DNS servers and SSH connections. If one of these cannot be read, no range counts as free.
+- **Directories for containers** are resolved first, through links and `..`, and compared by inode, so that a second mount of `/etc` is recognised too. Refused is everything inside a system directory and everything that contains one. After the start DAST checks from inside the container that it got the same directory.
+- **Compose:** `docker compose config` reads the files, and DAST judges the result: every setting that opens the computer, and every one it does not know, is a point that has to be confirmed. `--dry-run` shows what would happen. Compose may neither build nor download during the start. Afterwards DAST compares the real containers with the plan and stops those that can do more.
+- **Values of variables** go only into the request to Docker. Error texts and the output of Compose pass a filter that knows all values. In debug mode Docker writes requests into the journal, so DAST then refuses to pass any.
+- **The security check** (`audit.go`) is a function of what was read, without access to the system.
 
 ## File transfers
 

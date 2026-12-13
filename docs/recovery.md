@@ -197,6 +197,23 @@ find DIRECTORY -name '.dast-*.part' -delete
 
 If you chose **keep old**, the previous version is next to the new one, with the date of the transfer: `NAME.20261212-153000.dast-old`. Rename it to get it back. With **replace** there is no old version.
 
+## Docker does not start any more
+
+DAST brings back the old `/etc/docker/daemon.json` if Docker does not start with new settings. If it does not start for another reason, `journalctl -u docker -n 30` shows why. Earlier versions of the file are in **Backup & Restore**. After several attempts systemd refuses more of them for a while:
+
+```sh
+systemctl reset-failed docker.service docker.socket
+systemctl restart docker.socket docker.service
+```
+
+## A container is gone, but its data should still be there
+
+Data in volumes stays until the volume itself is deleted. `docker volume ls` lists them; those without a name have 64 letters and digits. The files are in `/var/lib/docker/volumes/NAME/_data`. Give the volume to a new container at the same place as before. Changes outside of volumes are lost with the container.
+
+## Docker was removed
+
+Images, containers and volumes stay in `/var/lib/docker`. They are there again after a new installation, under **Docker Management**, **Install Docker**. `apt-get purge docker.io` deletes them.
+
 ## "Partly done"
 
 The change failed and has no way back, for example an update. The message lists what was completed and what is missing. For packages, use **Repair**. For a service that did not restart, look at its log in **Services**.

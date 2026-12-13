@@ -2,7 +2,7 @@
 
 DAST is a system administration tool for Debian, Ubuntu and their derivatives, inspired by openSUSE's YaST. It is one static executable that runs in any terminal: locally, over SSH or on a serial console. It needs no runtime, interpreter or extra library.
 
-**This is an early version.** It covers the daily administration of a computer, its network and firewall, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
+**This is an early version.** It covers the daily administration of a computer, its network and firewall, containers, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
 
 ## What works today
 
@@ -16,6 +16,7 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | Services | Start, stop, restart, enable and disable services; see dependencies and logs |
 | Hardware & Drivers | See every device with its driver, devices that do not work and why; install missing firmware; install the NVIDIA driver of the distribution, with a check at the next start and a way back; prepare a key for Secure Boot |
 | Storage Management | See disks, partitions, RAID, LVM, encryption and mounts; read the health of disks and test them; mount at every start; partition and format disks that are not in use; make volume groups and mirrors, replace a failed disk, enlarge filesystems |
+| Docker Management | Install Docker and Compose from the distribution; see containers, images, volumes and networks; create, start, stop, limit and remove containers; read and follow their messages; download images; start and update Compose projects; change Docker's settings with a way back; check everything for security problems |
 | Network Management | See links, addresses, routes, DNS and which program controls them; test the connection; set automatic or fixed addresses, DNS and routes; make VLANs, bridges and bonds; move from Netplan to NetworkManager |
 | Wi-Fi Management | Find networks, connect, disconnect and forget them, and switch the radio on or off, through NetworkManager |
 | Firewall | See which ports can be reached and by whom; open ports, allow and block addresses, and switch UFW or firewalld on and off |
@@ -61,7 +62,12 @@ Long lists can be filtered: type `/` and part of a name.
 - **DAST changes the network only through the program in charge:** NetworkManager, Netplan or ifupdown. Links controlled by hand-written systemd-networkd files are shown, not changed.
 - **Wi-Fi passwords** are stored only where NetworkManager keeps them. DAST does not show them, and they are not in its logs, backups or on a command line.
 - **Before DAST switches a firewall on, it allows SSH.** It refuses rules that would lock out somebody who is logged in over SSH. Rules written by hand are shown, not changed.
-- **Ports published by Docker** can be reached whatever UFW or firewalld say. DAST warns about that.
+- **Ports published by Docker** can be reached whatever UFW or firewalld say. DAST therefore opens them only for this computer unless you choose otherwise, and the plan says for each port who can reach it.
+- **Whoever may use Docker is root.** DAST uses Docker through `sudo`, adds nobody to the group `docker`, and shows who is in it.
+- **DAST creates no privileged containers** and gives them no system directories or the socket of Docker. A Compose file that asks for such things has to be confirmed by typing the name of the project.
+- **Removing a container keeps its volumes.** The plan says what is lost: changes inside the container, its messages, and volumes without a name if you choose so. There is no button that cleans up everything at once.
+- **Values of variables are not shown** in plans, logs or lists. Docker itself stores them unencrypted, in files that only root can read.
+- **Images are only downloaded when you ask for it.** DAST does not log in to registries and does not build images.
 - **Passwords for SSH can be switched off only after a login with a key has worked.**
 - **Brute force protection is a service of its own,** `dast-guard`. It starts only when you switch it on, and needs nftables.
 - **Copying needs no `scp` or `sftp` on this computer.** DAST uses SFTP, and the older SCP protocol for servers that have nothing else.
@@ -101,6 +107,7 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/etc/ufw`, `/etc/firewalld` | Firewall rules, made with `ufw` and `firewall-cmd` |
 | `/etc/fstab` | What is mounted at every start |
 | `/etc/mdadm/mdadm.conf` | Names of mirrors |
+| `/etc/docker/daemon.json` | Settings of Docker. What others wrote there stays. |
 | `/var/lib/dast/tables` | Partition tables from before each change |
 | `/var/lib/dast/driver.json` | The graphics driver that DAST installed, and whether it works |
 | `/etc/lightdm/lightdm.conf.d/90-dast.conf`, `/etc/sddm.conf.d/90-dast.conf` | Default desktop |
@@ -133,6 +140,7 @@ make test-desktops  # installs and starts every desktop in VMs
 make test-hardware  # network, Wi-Fi and firewall in VMs
 make test-devices   # firmware and graphics drivers in VMs
 make test-storage   # disks, LVM and mirrors in VMs
+make test-docker    # containers, images and Compose in VMs
 ```
 
 The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`. `make test-desktops` needs 8 GB of free memory, downloads several GB more, and takes about an hour.
@@ -149,7 +157,6 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 7 | Docker |
 | 8 | KVM, QEMU and libvirt |
 | 9 | SSH port, Cockpit, security audit, wider backups, system logs |
 | 10 | Installation, signed updates, release |

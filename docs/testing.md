@@ -17,6 +17,7 @@
 - servers: a small SSH server inside the test plays unknown, changed and unwilling servers
 - file transfers with SFTP and SCP in both directions: connections that break at many points, cancelling, full disks, planted links, targets that appear meanwhile, and servers that send false names, sizes or content
 - brute force protection: forged log lines, crafted user names, exceptions, growing block times, lost firewall rules and restarts
+- Docker: a small Engine inside the test answers over a socket; hidden ways to system directories, values of variables in plans and errors, damaged settings, ranges in use, Compose files that ask for too much
 - desktops on a simulated computer with packages that depend on each other: installation, failure, defaults in all three login managers, a choice for one login, shutdown in between, removal down to the exact list of packages, profiles
 - the screens in both interfaces, from menu to finished change
 
@@ -109,6 +110,26 @@ Packages are kept in `~/.cache/dast-test`. APT checks them against the signed li
 | health | An NVMe disk made by QEMU, and a disk that says nothing |
 | special cases | A new partition takes the largest gap, not the first. Pools, volumes with snapshots and volumes that are switched off are refused. A mirror with an unplugged disk can be deleted. |
 
+### Docker
+
+`make test-docker` needs no public registry. The images are made of the distribution's BusyBox, and a registry in the same machine hands them out. Every effect is checked with the kernel, `curl` or files, not with DAST.
+
+| Test | Shows that |
+|---|---|
+| installation | Docker and Compose are installed and answer. Addresses of a libvirt network that is switched off are left out. |
+| settings | Settings of others stay. If Docker does not start, or does not know a setting, the old file returns and Docker runs. |
+| images | Downloading, a missing image, a name that moves to a newer image, removing names, used and nameless images |
+| containers | Ports for this computer and for everybody, tried from another address over IPv4 and IPv6; limits in the kernel; every action; refused directories, also through links, `..`, second mounts and volumes; data stays after the container is removed |
+| secrets | The value of a variable is searched for on the whole system, also after a failed start. Only Docker and containerd keep it, in files that other users cannot read. |
+| messages | Filters, and following through `sudo` until Ctrl-C or a lost connection. No helper stays behind. |
+| failures | Containers that cannot start, end at once, keep ending or need a taken port leave nothing behind |
+| storage | Volumes and networks in use are refused; conflicts with links, routes, other networks and libvirt; a closed network has no way out |
+| daemon | The same containers run after a restart, also after five in a row; with live-restore they keep their processes; stopped means stopped |
+| compose | Start, update, stop and removal with the data kept; a file that changes after the plan; a taken port; a project that opens the computer |
+| firewall | Published ports pass UFW. On Debian's Docker 26 a neighbour can also reach a container whose port is only for this computer, and DAST says so. |
+| audit | Each planted fault is found, and a careful container gives no finding |
+| restart, removal | Containers return with the computer. Docker is removed and installed again, and the data is still there. |
+
 "Failed verify" uses the small program in `tests/vm/faultop`, because no real operation fails that step on demand. It uses the same engine but is not part of DAST.
 
 The check for changed files skips places the system writes to by itself, such as the journal, package caches and the time service.
@@ -117,7 +138,13 @@ The check for changed files skips places the system writes to by itself, such as
 
 - **Real Wi-Fi adapters:** only simulated ones were used. Company logins (802.1X) can be used if NetworkManager has them stored, but that was not tried.
 - **Real switches:** VLANs and bonds were made and looked at in the kernel, not connected to other devices.
-- **Firewall together with a running Docker:** DAST's warning was tried only with a simulated rule set.
+- **Docker from Docker's own repository (`docker-ce`), as a snap or without root, and Podman:** recognised by their packages and files in tests on a simulated computer only.
+- **Docker with firewalld, or on several computers (Swarm):** not tried. Swarm is shown and not managed.
+- **Public registries:** all downloads came from a registry in the same machine, without encryption. Docker Hub and its limits were not tried.
+- **Images that need a login, building images, backups of volumes:** not offered.
+- **Remote interface of Docker with certificates:** the security check reads only the options for it.
+- **Security check for old images, images without a digest and containers that ran out of memory:** tried only with written examples.
+- **Compose with graphics cards, `extends` and `include`:** Compose resolves them; DAST's judgement was tried only with written examples.
 - **Real NVIDIA cards:** the drivers were installed and loaded, but never operated a card. DAST cannot notice a login screen that runs while the monitor stays black.
 - **AMD and Intel graphics:** only shown and completed with packages, not seen running.
 - **Printers, Bluetooth, sound and the like:** DAST shows them and their drivers and does not set them up.
