@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -33,14 +34,18 @@ type Point struct {
 
 // hostAccess are the settings of a container that open the computer to it.
 type hostAccess struct {
-	Privileged                          bool
-	PidMode, IpcMode, UTSMode           string
-	UsernsMode, CgroupnsMode            string
-	CapAdd, SecurityOpt                 []string
-	DeviceCgroupRules                   []string
-	Devices                             []struct{ PathOnHost string }
-	VolumesFrom                         []string
-	apiSocket, unmasked, privilegedHook bool
+	Privileged                bool
+	PidMode, IpcMode, UTSMode string
+	UsernsMode, CgroupnsMode  string
+	CapAdd, SecurityOpt       []string
+	DeviceCgroupRules         []string
+	Devices                   []struct{ PathOnHost string }
+	VolumesFrom               []string
+	// DeviceRequests ask for graphics cards and the like. MaskedPaths are
+	// hidden parts of the kernel; an empty list, unlike none, hides nothing.
+	DeviceRequests            []json.RawMessage
+	MaskedPaths               *[]string
+	apiSocket, privilegedHook bool
 }
 
 // strong rights let a program take over the computer or watch others.
@@ -77,17 +82,22 @@ func (h hostAccess) points(network string) (out []Point) {
 	for _, o := range h.SecurityOpt {
 		k, v, ok := strings.Cut(strings.ReplaceAll(o, "=", ":"), ":")
 		switch {
+		case k == "systempaths": // only in files; Docker turns it into MaskedPaths
+			h.MaskedPaths = &[]string{}
 		case ok && v == "unconfined":
 			add(PointShield, "the protection %s is switched off for it", k)
-		case k == "label" && v == "disable":
+		case k == "label" && v == "disable" && !h.Privileged && h.PidMode != "host" && h.IpcMode != "host": // else Docker adds it by itself
 			add(PointShield, "the protection SELinux is switched off for it")
 		}
 	}
-	if h.unmasked {
+	if h.MaskedPaths != nil && len(*h.MaskedPaths) == 0 && !h.Privileged {
 		add(PointShield, "protected parts of the kernel are visible to it")
 	}
 	for _, d := range h.Devices {
 		add(PointDevice, "it uses the device %s directly", d.PathOnHost)
+	}
+	if len(h.DeviceRequests) > 0 {
+		add(PointDevice, "it uses a graphics card or another device directly")
 	}
 	if len(h.DeviceCgroupRules) > 0 {
 		add(PointDevice, "it may use additional devices")

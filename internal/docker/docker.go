@@ -18,26 +18,28 @@ import (
 
 // Operation IDs.
 const (
-	ViewID     = "docker.view"
-	DetailsID  = "docker.details"
-	ValueID    = "docker.value"
-	LogsID     = "docker.logs"
-	FollowID   = "docker.follow"
-	ImageID    = "docker.image"
-	FreeID     = "docker.free"
-	InstallID  = "docker.install"
-	RemoveID   = "docker.remove"
-	ServiceID  = "docker.service"
-	SettingsID = "docker.settings"
-	CreateID   = "docker.create"
-	ActionID   = "docker.container"
-	RenameID   = "docker.rename"
-	UpdateID   = "docker.update"
-	PullID     = "docker.pull"
-	ImagesID   = "docker.images.remove"
-	VolumeID   = "docker.volume"
-	NetworkID  = "docker.network"
-	ConnectID  = "docker.connect"
+	ViewID      = "docker.view"
+	DetailsID   = "docker.details"
+	ValueID     = "docker.value"
+	LogsID      = "docker.logs"
+	FollowID    = "docker.follow"
+	ImageID     = "docker.image"
+	FreeID      = "docker.free"
+	InstallID   = "docker.install"
+	RemoveID    = "docker.remove"
+	ServiceID   = "docker.service"
+	SettingsID  = "docker.settings"
+	CreateID    = "docker.create"
+	ActionID    = "docker.container"
+	RenameID    = "docker.rename"
+	UpdateID    = "docker.update"
+	PullID      = "docker.pull"
+	ImagesID    = "docker.images.remove"
+	VolumeID    = "docker.volume"
+	NetworkID   = "docker.network"
+	ConnectID   = "docker.connect"
+	CheckFileID = "docker.compose.check"
+	ComposeID   = "docker.compose"
 )
 
 // Registry returns the operations of this package.
@@ -62,6 +64,9 @@ func Registry() operation.Registry {
 		FreeID: operation.Build(func(struct{}) operation.Operation {
 			return ask(FreeID, nil, func(ctx context.Context, env *operation.Env) (any, error) { return suggest(ctx, env) })
 		}),
+		CheckFileID: operation.Build(func(p FileParams) operation.Operation {
+			return ask(CheckFileID, nil, func(ctx context.Context, env *operation.Env) (any, error) { return checkFiles(ctx, env, p.Files) })
+		}),
 		InstallID: operation.Build(func(p InstallParams) operation.Operation {
 			return &install{Transaction: packages.NewChange(packages.ChangeParams{}), p: p}
 		}),
@@ -79,6 +84,7 @@ func Registry() operation.Registry {
 		VolumeID:   operation.Build(newVolume),
 		NetworkID:  operation.Build(newNetwork),
 		ConnectID:  operation.Build(func(p ConnectParams) operation.Operation { return &attach{p: p} }),
+		ComposeID:  operation.Build(func(p ComposeParams) operation.Operation { return &compose{p: p, level: operation.Reversible} }),
 	}
 }
 

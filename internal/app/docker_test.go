@@ -45,7 +45,8 @@ func TestDockerScreens(t *testing.T) {
 		Volumes: []docker.Volume{{Name: "data", Driver: "local", Size: -1, UsedBy: []string{"web"}}}, Networks: []docker.Network{{ID: "n", Name: "bridge", Driver: "bridge"}}}
 	reg := operation.Registry{}
 	for name, out := range map[string]any{docker.ViewID: v, docker.DetailsID: docker.Details{Container: c, Changed: 2}, docker.ImageID: docker.ImageDetails{ID: "i", Ports: []string{"80/tcp"}, Volumes: []string{"/data"}},
-		docker.LogsID: docker.Log{Lines: []docker.LogLine{{Container: "web", Text: "boom", Error: true}}}, docker.ActionID: nil, docker.CreateID: nil, docker.SettingsID: nil, docker.InstallID: nil} {
+		docker.LogsID: docker.Log{Lines: []docker.LogLine{{Container: "web", Text: "boom", Error: true}}}, docker.ActionID: nil, docker.CreateID: nil, docker.SettingsID: nil, docker.InstallID: nil,
+		docker.CheckFileID: docker.Stack{Project: "site", Files: []string{"/srv/compose.yaml"}, Services: []docker.StackService{{Name: "front", Image: "y:1", Points: []docker.Point{{Text: "it gets the socket"}}}}}} {
 		reg[name] = func(b []byte) (operation.Operation, error) { return canned{name, out, string(b)}, nil }
 	}
 	ask := func(lines ...string) string {
@@ -77,7 +78,8 @@ func TestDockerScreens(t *testing.T) {
 		}
 	}
 
-	expect(t, ask("6", "10", "3", "yes", "10.200.0.0/16 /24", "9.9.9.9", "no", "0"), "Every change is tried out", `"log_size":10`, `"live_restore":true`, `"10.200.0.0/16"`, `"9.9.9.9"`)
+	expect(t, ask("7", "10", "3", "yes", "10.200.0.0/16 /24", "9.9.9.9", "no", "0"), "Every change is tried out", `"log_size":10`, `"live_restore":true`, `"10.200.0.0/16"`, `"9.9.9.9"`)
+	expect(t, ask("5", "1", "/srv/compose.yaml", "", "0", "0", "0"), "What the files ask for", "front: it gets the socket", "has to be downloaded", "Download the missing images")
 
 	reg[docker.ViewID] = func([]byte) (operation.Operation, error) {
 		return canned{docker.ViewID, docker.View{Podman: true}, ""}, nil

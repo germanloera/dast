@@ -580,11 +580,117 @@ func (s *syncBuffer) Write(b []byte) (int, error) {
 }
 func (s *syncBuffer) String() string { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
+const stackJSON = `{"name":"site","services":{
+ "good":{"image":"r.example/web:1","environment":{"TOKEN":"` + private + `","BARE":null},"ports":[{"target":80,"published":"8080","protocol":"tcp","host_ip":"127.0.0.1"}],"volumes":[{"type":"volume","source":"keep","target":"/k"}]},
+ "bad":{"image":"r.example/other:1","privileged":true,"pid":"host","network_mode":"host","cap_add":["CAP_SYS_ADMIN","CHOWN"],"security_opt":["apparmor=unconfined"],"devices":["/dev/kvm:/dev/kvm"],
+  "volumes":[{"type":"bind","source":"/etc","target":"/e","read_only":true},{"type":"volume","source":"trick","target":"/t"}],"secrets":[{"source":"s","target":"s"}],"magic":{"x":1},"read_only":true}},
+ "networks":{"default":{"name":"site_default","ipam":{}}},"secrets":{"s":{"name":"s","file":"/etc/ssh/key"}},
+ "volumes":{"keep":{"name":"site_keep"},"trick":{"name":"site_trick","driver_opts":{"type":"none","o":"bind","device":"/boot"}}}}`
+
+func TestStack(t *testing.T) {
+	env, _, h := setup(t)
+	write(t, env.FS, "/srv/web/compose.yaml", "x")
+	_ = env.FS.MkdirAll("/boot", 0o755)
+	h.compose = stackJSON
+	s, err := checkFiles(context.Background(), env, []string{"/srv/web/compose.yaml"})
+	if err != nil || s.Project != "site" || len(s.Services) != 2 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if strings.Contains(encode(s), private) {
+		t.Error("the check shows a value")
+	}
+	bad, good := s.Services[0], s.Services[1]
+	if len(good.Points) != 0 || !good.Has || !slices.Equal(good.Env, []string{"BARE", "TOKEN"}) || !strings.Contains(good.Ports[0], "only this computer") {
+		t.Errorf("%+v", good)
+	}
+	all := encode(bad.Points)
+	for _, w := range []string{"privileged", "programs of this computer", "network of this computer", "SYS_ADMIN", "apparmor", "/dev/kvm", "can read /etc of", "can change /boot", "can read /etc/ssh/key", "setting magic"} {
+		if !strings.Contains(all, w) {
+			t.Errorf("missing %q in %s", w, all)
+		}
+	}
+	if strings.Contains(all, "CHOWN") || strings.Contains(all, "read_only") || !slices.Equal(s.Missing(), []string{"r.example/other:1"}) {
+		t.Errorf("%s %v", all, s.Missing())
+	}
+	refuse(t, env, ComposeID, ComposeParams{Action: Up, Project: "site", Files: []string{"/srv/web/compose.yaml"}}, "Download them first")
+	h.compose = `{"name":"site","services":{"a":{"provider":{"type":"x"}}}}`
+	if _, err := checkFiles(context.Background(), env, []string{"/srv/web/compose.yaml"}); err == nil || !strings.Contains(err.Error(), "as root") {
+		t.Errorf("%v", err)
+	}
+	os.Chmod(env.FS.Host("/srv/web/compose.yaml"), 0o666)
+	if _, err := checkFiles(context.Background(), env, []string{"/srv/web/compose.yaml"}); err == nil || !strings.Contains(err.Error(), "every user") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestComposePlan(t *testing.T) {
+	env, d, h := setup(t)
+	write(t, env.FS, "/srv/web/compose.yaml", "x")
+	h.compose = `{"name":"site","services":{"front":{"image":"r.example/web:1","environment":{"T":"` + private + `"}}}}`
+	h.steps = " DRY-RUN MODE -  Network site_default  Creating\n DRY-RUN MODE -  Container site-front-1  Creating\n DRY-RUN MODE -  Container site-front-1  Created\n"
+	up := ComposeParams{Action: Up, Project: "site", Files: []string{"/srv/web/compose.yaml"}}
+	op := build(t, ComposeID, up)
+	p, err := operation.Prepare(context.Background(), env, op)
+	if err != nil || p.Phrase != "" || p.Undo == "" || len(p.Changes) != 2 || strings.Contains(encode(p), private) {
+		t.Fatalf("%+v %v", p, err)
+	}
+	// An update replaces a container of the project.
+	d.add(idA, "site-front-1", "running")
+	d.containers[idA]["Labels"] = map[string]any{labelProject: "site", labelService: "front"}
+	h.steps = " DRY-RUN MODE -  Container site-front-1  Recreate\n DRY-RUN MODE -  Container aaaaaaaaaaaa_site-front-1  Starting\n"
+	if p, err = operation.Prepare(context.Background(), env, op); err != nil || p.Phrase != "site" || p.NoUndo == "" || len(p.Changes) != 1 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	h.steps = ` Volume "site_x" exists but doesn't match configuration in compose file. Recreate (data will be lost)?`
+	if _, err = operation.Prepare(context.Background(), env, op); err == nil || !strings.Contains(err.Error(), "delete its data") {
+		t.Errorf("%v", err)
+	}
+	if p, err = operation.Prepare(context.Background(), env, build(t, ComposeID, ComposeParams{Action: Down, Project: "site"})); err != nil || p.Phrase != "site" {
+		t.Errorf("%+v %v", p, err)
+	}
+	refuse(t, env, ComposeID, ComposeParams{Action: Down, Project: "none"}, "no project")
+	refuse(t, env, ComposeID, ComposeParams{Action: Down, Project: "--help"}, "usable name")
+}
+
+func TestHushHidesSecrets(t *testing.T) {
+	var b bytes.Buffer
+	h := &hush{w: &b, secrets: []string{private, "a", `q"x`}}
+	fmt.Fprintf(h, "start %s", private[:4])
+	fmt.Fprintf(h, "%s \x1b[1mend\x1b[0m q\\\"x\n", private[4:])
+	if b.String() != "start *** end ***\n" {
+		t.Errorf("%q", b.String())
+	}
+}
+
 func TestListeners(t *testing.T) {
 	env, _, _ := setup(t)
 	write(t, env.FS, "/run/docker.pid", "7")
 	write(t, env.FS, "/proc/7/cmdline", "dockerd\x00-H\x00fd://\x00--host=tcp://0.0.0.0:2375\x00")
 	if l := listeners(env, Settings{hosts: []string{"tcp://10.0.0.1:2376"}}); len(l) != 2 || l[0].TLS || l[1].Address != "0.0.0.0:2375" {
 		t.Errorf("%+v", l)
+	}
+}
+
+func TestPoints(t *testing.T) {
+	for want, s := range map[string]string{
+		"":              `{"MaskedPaths":["/proc/kcore"],"SecurityOpt":["no-new-privileges"],"CapAdd":["CHOWN"]}`,
+		"privileged":    `{"Privileged":true,"MaskedPaths":null,"SecurityOpt":["label=disable"]}`,
+		"host":          `{"PidMode":"host","SecurityOpt":["label=disable"]}`,
+		"shield":        `{"SecurityOpt":["label=disable"]}`,
+		"shield shield": `{"MaskedPaths":[],"SecurityOpt":["seccomp=unconfined"]}`,
+		"rights device": `{"CapAdd":["CAP_SYS_ADMIN"],"DeviceRequests":[{"Driver":"nvidia"}]}`,
+		"device device": `{"Devices":[{"PathOnHost":"/dev/kvm"}],"DeviceCgroupRules":["c 1:3 r"]}`,
+	} {
+		var h hostAccess
+		if err := json.Unmarshal([]byte(s), &h); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, p := range h.points("bridge") {
+			got = append(got, p.Kind)
+		}
+		if !slices.Equal(got, strings.Fields(want)) {
+			t.Errorf("%s: %v", s, got)
+		}
 	}
 }

@@ -51,6 +51,7 @@ func (a *App) docker() {
 			m.add("Images", fmt.Sprint(len(v.Images)), a.images)
 			m.add("Volumes", fmt.Sprint(len(v.Volumes)), a.volumes)
 			m.add("Networks", fmt.Sprint(len(v.Networks)), a.dockerNetworks)
+			m.add("Compose projects", fmt.Sprint(len(v.Projects)), a.projects)
 		}
 		if v.Known && !v.Podman {
 			m.add("Start and stop Docker", v.Service.Active+", "+v.Service.Startup, func() { a.dockerService(v) })
