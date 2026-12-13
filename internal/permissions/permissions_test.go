@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,62 @@ func TestPlanThenExecute(t *testing.T) {
 	if r, err := c.Call(context.Background(), req); err != nil || r.Outcome.Status != operation.Done {
 		t.Fatalf("%+v %v", r.Outcome, err)
 	}
+}
+
+// endless shows nothing and waits.
+type endless struct{ ended chan struct{} }
+
+func (endless) ID() string                                             { return "test.endless" }
+func (endless) Level() operation.Level                                 { return operation.ReadOnly }
+func (endless) Validate(context.Context, *operation.Env) error         { return nil }
+func (endless) Verify(context.Context, *operation.Env) error           { return nil }
+func (endless) Rollback(context.Context, *operation.Env, string) error { return nil }
+func (endless) Endless()                                               {}
+func (endless) Plan(context.Context, *operation.Env) (operation.Plan, error) {
+	return operation.Plan{}, nil
+}
+func (e endless) Apply(ctx context.Context, _ *operation.Env) error {
+	<-ctx.Done()
+	close(e.ended)
+	return nil
+}
+
+func TestFollowEndsWithItsInput(t *testing.T) {
+	op := endless{make(chan struct{})}
+	reg := operation.Merge(builtin.Registry(), operation.Registry{op.ID(): func([]byte) (operation.Operation, error) { return op, nil }})
+	newEnv := func(bool) (*operation.Env, error) { return testEnv(t), nil }
+	line := func(action, id string) string {
+		b, _ := json.Marshal(Request{Version: buildinfo.Version, Action: action, Operation: id, Params: []byte("{}")})
+		return string(b) + "\n"
+	}
+	for name, in := range map[string]string{
+		"not complete":  strings.TrimSpace(line(ActionExecute, op.ID())),
+		"ends itself":   line(ActionExecute, builtin.BackupList),
+		"a change":      line(ActionExecute, builtin.SettingsSave),
+		"only a plan":   line(ActionPlan, op.ID()),
+		"two in a line": strings.TrimSpace(line(ActionExecute, op.ID())) + line(ActionExecute, op.ID()),
+		"too large":     strings.Repeat(" ", maxRequest+1) + "\n",
+	} {
+		if r := follow(context.Background(), strings.NewReader(in), reg, newEnv); r.Error == "" {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	in, w := io.Pipe()
+	done := make(chan Response)
+	go func() { done <- follow(context.Background(), in, reg, newEnv) }()
+	if _, err := io.WriteString(w, line(ActionExecute, op.ID())); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-done:
+		t.Fatalf("ended by itself: %+v", r)
+	case <-time.After(50 * time.Millisecond):
+	}
+	w.Close()
+	if r := <-done; r.Error != "" || r.Outcome.Status != operation.Done {
+		t.Errorf("%+v", r)
+	}
+	<-op.ended
 }
 
 func TestMissingSudo(t *testing.T) {

@@ -42,6 +42,9 @@ type Service struct {
 // Running reports whether the service is active.
 func (s Service) Running() bool { return s.Active == "active" || s.Active == "reloading" }
 
+// Known reports whether there is such a service.
+func (s Service) Known() bool { return s.exists }
+
 // Enabled reports whether the service starts with the system.
 func (s Service) Enabled() bool { return s.Startup == "enabled" || s.Startup == "enabled-runtime" }
 
@@ -60,10 +63,11 @@ type Manager interface {
 	List(context.Context) ([]Service, error)
 	// Get returns the present state of the named services.
 	Get(ctx context.Context, names ...string) ([]Service, error)
-	// Do runs start, stop, restart, enable or disable.
-	Do(ctx context.Context, action, name string) error
+	// Do runs start, stop, restart, enable or disable. Several names, such as
+	// a service and its socket, are handled in one step.
+	Do(ctx context.Context, action string, names ...string) error
 	// Command shows what Do runs.
-	Command(action, name string) string
+	Command(action string, names ...string) string
 	// Log returns recent messages. partial is set if rights are missing.
 	Log(ctx context.Context, name string) (lines []string, partial bool, err error)
 }
@@ -120,16 +124,28 @@ func (m systemd) List(ctx context.Context) ([]Service, error) {
 	return out, nil
 }
 
+// unitName completes a name that does not say what kind of unit it is.
+func unitName(n string) string {
+	if !slices.Contains([]string{".service", ".socket", ".timer", ".target", ".path", ".mount", ".slice", ".device", ".swap", ".scope"}, path.Ext(n)) {
+		n += ".service"
+	}
+	return n
+}
+
+func unitNames(names []string) (out []string) {
+	for _, n := range names {
+		out = append(out, unitName(n))
+	}
+	return
+}
+
 func (m systemd) Get(ctx context.Context, names ...string) ([]Service, error) {
 	args := []string{"show", "--property=" + properties, "--"}
 	for _, n := range names {
 		if err := ValidName(n); err != nil {
 			return nil, err
 		}
-		if !strings.Contains(n, ".") || !slices.Contains([]string{".service", ".socket", ".timer", ".target", ".path", ".mount", ".slice", ".device", ".swap", ".scope"}, path.Ext(n)) {
-			n += ".service"
-		}
-		args = append(args, n)
+		args = append(args, unitName(n))
 	}
 	// "--no-pager" must come before "--".
 	r, err := m.run.Run(ctx, execx.Cmd{Name: "systemctl", Args: append([]string{"--no-pager"}, args...), Timeout: 30 * time.Second})
@@ -168,13 +184,13 @@ func (m systemd) Get(ctx context.Context, names ...string) ([]Service, error) {
 	return out, nil
 }
 
-func (m systemd) Command(action, name string) string {
-	return "systemctl " + action + " " + name + ".service"
+func (m systemd) Command(action string, names ...string) string {
+	return "systemctl " + action + " " + strings.Join(unitNames(names), " ")
 }
 
-func (m systemd) Do(ctx context.Context, action, name string) error {
+func (m systemd) Do(ctx context.Context, action string, names ...string) error {
 	// systemd itself limits how long starting and stopping may take.
-	_, err := m.run.Run(ctx, execx.Cmd{Name: "systemctl", Args: []string{"--no-pager", "--no-ask-password", action, "--", name + ".service"}, Timeout: 10 * time.Minute})
+	_, err := m.run.Run(ctx, execx.Cmd{Name: "systemctl", Args: append([]string{"--no-pager", "--no-ask-password", action, "--"}, unitNames(names)...), Timeout: 10 * time.Minute})
 	return err
 }
 
@@ -268,12 +284,25 @@ func (m sysv) argv(action, name string) (string, []string) {
 	return "service", []string{name, action}
 }
 
-func (m sysv) Command(action, name string) string {
-	c, args := m.argv(action, name)
-	return c + " " + strings.Join(args, " ")
+func (m sysv) Command(action string, names ...string) string {
+	var out []string
+	for _, n := range names {
+		c, args := m.argv(action, n)
+		out = append(out, c+" "+strings.Join(args, " "))
+	}
+	return strings.Join(out, "; ")
 }
 
-func (m sysv) Do(ctx context.Context, action, name string) error {
+func (m sysv) Do(ctx context.Context, action string, names ...string) error {
+	for _, n := range names {
+		if err := m.do(ctx, action, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m sysv) do(ctx context.Context, action, name string) error {
 	c, args := m.argv(action, name)
 	if action == Enable && len(m.fs.Glob("/etc/rc[2-5].d/[SK][0-9][0-9]"+name)) == 0 {
 		args = []string{name, "defaults"}

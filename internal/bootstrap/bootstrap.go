@@ -256,11 +256,18 @@ func systemState(env *operation.Env) (state string, err error) {
 
 // Helper runs the privileged helper.
 func Helper(detached bool) error {
-	return permissions.Serve(os.Stdin, os.Stdout, detached, Registry(), func(dryRun bool) (*operation.Env, error) {
-		// Only the system-wide settings count here: the user's are untrusted.
-		c, _ := config.Load(fsx.New("/"), "")
-		return systemEnv(dryRun, atMostInfo(c.LogLevel), actor())
-	})
+	return permissions.Serve(os.Stdin, os.Stdout, detached, Registry(), helperEnv)
+}
+
+// Follow is the helper that shows something until the person ends it.
+func Follow() error {
+	return permissions.ServeFollow(os.Stdin, os.Stdout, Registry(), helperEnv)
+}
+
+func helperEnv(dryRun bool) (*operation.Env, error) {
+	// Only the system-wide settings count here: the user's are untrusted.
+	c, _ := config.Load(fsx.New("/"), "")
+	return systemEnv(dryRun, atMostInfo(c.LogLevel), actor())
 }
 
 // atMostInfo keeps completed changes in the log whatever the settings say.

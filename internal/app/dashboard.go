@@ -186,7 +186,7 @@ func facts(r *detection.Report, u updateInfo) []tile {
 		{"Services", state("services", fmt.Sprintf("%d active, %d failed", r.Services.Count("active"), r.Services.Count("failed"))), (*App).services},
 		{"Firewall", state("firewall", none(fw)), (*App).firewall},
 		{"SSH protection", state("security", r.Security.BruteForceService), (*App).guard},
-		{"Containers", state("containers", none(ctr)), openSection("containers")},
+		{"Containers", state("containers", none(ctr)), (*App).containerTile},
 		{"Virtualization", state("virtualization", r.Virtualization.CPU+"; libvirt "+r.Virtualization.Libvirt), openSection("virtualization")},
 		{"Cockpit", state("cockpit", cockpit), openSection("cockpit")},
 		{"Desktop", state("desktop", none(desktops)), openSection("desktop")},

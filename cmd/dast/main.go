@@ -34,6 +34,9 @@ func run(args []string) error {
 		if len(args) == 3 && args[1] == permissions.TrialArg {
 			return bootstrap.Trial(args[2])
 		}
+		if len(args) == 2 && args[1] == permissions.FollowArg {
+			return bootstrap.Follow()
+		}
 		return bootstrap.Helper(len(args) == 2 && args[1] == permissions.DetachedArg)
 	}
 	if len(args) == 1 && args[0] == operation.StartArg {
