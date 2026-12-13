@@ -35,7 +35,7 @@ func TestMachines(t *testing.T) {
 			}{
 				{"detection", detection}, {"dry run", dryRun}, {"root", asRoot}, {"sudo user", sudoUser}, {"full screen", fullScreen},
 				{"no sudo rights", noRights}, {"failed apply", failedApply}, {"failed verify", failedVerify}, {"helper", helper},
-				{"packages", packageLife}, {"interrupted packages", packageTrouble}, {"repositories", repositories}, {"lost connection", lostConnection}, {"patterns", softwarePatterns}, {"accounts", accounts}, {"services", serviceControl},
+				{"packages", packageLife}, {"interrupted packages", packageTrouble}, {"repositories", repositories}, {"lost connection", lostConnection}, {"patterns", softwarePatterns}, {"desktop packages", desktopPackages}, {"accounts", accounts}, {"services", serviceControl},
 				{"ssh policies", sshPolicies}, {"root account", rootAccount}, {"key deployment", deployKeys}, {"brute force", bruteForce},
 				{"serial console", serialConsole}, {"sudo missing", sudoMissing}, // last: removes sudo
 			} {
@@ -57,6 +57,15 @@ func menu(label string) string {
 		}
 	}
 	panic("no module " + label)
+}
+
+// key is the key of a module in the full-screen menu, where letters follow 9.
+func key(label string) string {
+	n, _ := strconv.Atoi(menu(label))
+	if n > 9 {
+		return string(rune('a' + n - 10))
+	}
+	return strconv.Itoa(n)
 }
 
 func has(t *testing.T, s string, want ...string) {
@@ -94,7 +103,13 @@ func detection(t *testing.T, m *machine) {
 			Notes  []string
 		}
 		Accounts struct{ Admins []string }
-		Ports    []struct {
+		Desktop  struct {
+			Logins []struct {
+				User   string
+				Remote bool
+			}
+		}
+		Ports []struct {
 			Port    int
 			Process string
 		}
@@ -110,6 +125,9 @@ func detection(t *testing.T, m *machine) {
 	}
 	if len(r.Accounts.Admins) != 1 || r.Accounts.Admins[0] != "alice" {
 		t.Errorf("admins %v", r.Accounts.Admins)
+	}
+	if l := r.Desktop.Logins; len(l) == 0 || l[0].User != "root" || !l[0].Remote {
+		t.Errorf("the login of this test is missing: %+v", l)
 	}
 	ssh := false
 	for _, p := range r.Ports {
@@ -222,7 +240,7 @@ func sudoUser(t *testing.T, m *machine) {
 func fullScreen(t *testing.T, m *machine) {
 	x := m.interactive("alice", "xterm", "dast")
 	x.see("Backup & Restore")
-	x.send(menu("Backup & Restore"))
+	x.send(key("Backup & Restore"))
 	x.see("Show and restore backups")
 	x.send("2")
 	x.answer("assword", password) // the terminal is handed to sudo
@@ -340,7 +358,7 @@ func serialConsole(t *testing.T, m *machine) {
 	x.send("stty size; echo TERM=$TERM; dast; echo EXIT=$?\r")
 	x.expect("EXIT=$?") // the echo of the command line
 	x.see("Backup & Restore")
-	x.send(menu("System Overview"))
+	x.send(key("System Overview"))
 	x.see("Operating system")
 	x.send("\x03")
 	x.expect("EXIT=0")

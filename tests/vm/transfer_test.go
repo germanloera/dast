@@ -502,7 +502,7 @@ func (p pair) screen() {
 	p.slow()
 	x := p.here.interactive("alice", "xterm", "dast")
 	x.see("SCP - Secure Copy")
-	x.send(menu("SCP - Secure Copy"))
+	x.send(key("SCP - Secure Copy"))
 	x.see("Continue or retry")
 	x.send("1")
 	x.see("[ ] big/")

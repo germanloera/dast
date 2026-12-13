@@ -11,7 +11,7 @@ FLAGS   := -mod=vendor -trimpath -buildvcs=false
 
 export CGO_ENABLED = 0
 
-.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm clean
+.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm test-desktops clean
 
 all: build
 
@@ -47,6 +47,9 @@ race: ## needs a C compiler
 
 test-vm: amd64 ## system-modifying tests in disposable QEMU VMs
 	$(GO) test -mod=vendor -tags vmtest -count=1 -v -timeout 80m ./tests/vm
+
+test-desktops: amd64 ## installs and starts every desktop in VMs (about an hour, several GB)
+	$(GO) test -mod=vendor -tags vmtest,desktops -run TestDesktops -count=1 -v -timeout 240m ./tests/vm
 
 clean:
 	rm -rf build

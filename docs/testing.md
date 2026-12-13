@@ -17,6 +17,7 @@
 - servers: a small SSH server inside the test plays unknown, changed and unwilling servers
 - file transfers with SFTP and SCP in both directions: connections that break at many points, cancelling, full disks, planted links, targets that appear meanwhile, and servers that send false names, sizes or content
 - brute force protection: forged log lines, crafted user names, exceptions, growing block times, lost firewall rules and restarts
+- desktops on a simulated computer with packages that depend on each other: installation, failure, defaults in all three login managers, a choice for one login, shutdown in between, removal down to the exact list of packages, profiles
 - the screens in both interfaces, from menu to finished change
 
 To try DAST by hand without risk, use `dast --dry-run`.
@@ -40,6 +41,7 @@ To try DAST by hand without risk, use `dast --dry-run`.
 | repositories | A signed repository works. A wrong or missing key or an unreachable server brings the old files back. An unrelated broken repository does not matter. |
 | lost connection | An installation is finished, checked and logged after the SSH connection is cut, as a sudo user and as root |
 | patterns | All 16 can be planned with their optional packages. Two are really installed and removed, one of them Docker with its service. |
+| desktop packages | The whole catalog of desktops is planned with all parts. Xfce is installed without login screen and removed again. |
 | accounts | Real logins work, or are refused after locking and expiry; a sudo rule allows exactly one command; the last administrator is protected; a failed creation leaves nothing behind |
 | services | Every action and its undo; a service that fails after its start; a faulty SSH configuration; the warning for SSH; the dashboard alert |
 | ssh policies | Each rule is checked with real logins. An unconfirmed change returns, an open session survives, and a rule that another file overrides is undone. Passwords stay on until a key login has worked. |
@@ -55,6 +57,20 @@ To try DAST by hand without risk, use `dast --dry-run`.
 | transfer: only SFTP, only SCP | A server without a shell, and one without SFTP |
 | without systemd | On Debian 13 with sysvinit, services can be controlled, and the brute force protection blocks, expires, survives restarts and can be removed |
 | serial console | Both interfaces work at a serial login |
+
+### Desktops
+
+`make test-desktops` is separate because it takes about an hour. Its machines have a virtual graphics card. The tests type at the real login screen and take pictures of the running desktops, stored in `build/desktops` to be looked at by a person.
+
+| Test | Shows that |
+|---|---|
+| each of the eight desktops | A minimal installation, a restart, a login at the login screen and a running session with its main programs. Removal is refused while it runs, and afterwards leaves the same packages as before, except NetworkManager where the desktop brought it. Logins stay fast. |
+| choices, with LightDM, SDDM and GDM | Two desktops side by side: the default, the choice of one person and the choice for one login start the right one. All stored choices return after that login, or after a restart without one. Removing one desktop leaves the other working. |
+| login managers | Switching between the three at once and at the next start; a broken one brings the old one back; starting without graphics and back |
+| text console | Xfce (X11), Plasma (Wayland) and, on Debian, GNOME are started from DAST on a console as a normal user, and the logout leads back to DAST. GNOME 49 and later is refused with the reason |
+| broken installation | The added packages are removed and nothing is configured. If updates were part of it, which cannot be undone, DAST says what is missing and the repair completes it. |
+
+Packages are kept in `~/.cache/dast-test`. APT checks them against the signed lists in each machine.
 
 "Failed verify" uses the small program in `tests/vm/faultop`, because no real operation fails that step on demand. It uses the same engine but is not part of DAST.
 
@@ -72,4 +88,9 @@ The check for changed files skips places the system writes to by itself, such as
 - **Most software patterns:** 14 of 16 are planned by APT but not installed. On other distributions, some packages may be missing; DAST then shows that.
 - **Steam:** offered only if 32-bit packages are enabled, which the test machines do not have.
 - **Distribution upgrades:** DAST does not offer them.
-- **Desktops, libvirt and Cockpit:** the test machines have none of them. Detection of desktops and libvirt was compared by hand on one Debian 13 desktop.
+- **Desktops on real graphics cards:** only a virtual one was used, without 3D acceleration.
+- **Desktops with all optional parts, and the Standard selection:** planned by APT, not started.
+- **Pantheon:** Debian and Ubuntu do not offer it, so it was never installed.
+- **LXDM, XDM, WDM, SLiM and greetd:** recognised and can be made the default, but not tried on a running system. DAST cannot set their default desktop.
+- **Desktops without systemd:** not tried.
+- **Libvirt and Cockpit:** the test machines have neither. Detection of libvirt was compared by hand on one Debian 13 desktop.

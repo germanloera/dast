@@ -14,6 +14,7 @@
 | `internal/operation/builtin` | The operations of the core |
 | `internal/packages` | APT queries, package transactions, repositories, version rules. `sources` parses source files, `pgpkey` reads keys. |
 | `internal/patterns`, `data/patterns` | Software patterns and their definitions |
+| `internal/desktop`, `data/desktops` | Desktops and login managers: catalog, installation, defaults, starting once, removal, profiles |
 | `internal/users` | Users, groups, sudo rules, the root account |
 | `internal/services` | Services through systemd or init scripts |
 | `internal/sshd` | Rules of the SSH server, and who can log in with them |
@@ -50,6 +51,29 @@ Some changes have no way back, such as an upgrade. Their plan says so. If one fa
 ### Changes that could lock you out
 
 The plan of such a change has a time limit, 5 minutes for SSH rules. Before the change, the engine starts a separate process that waits. If nobody confirms in time, it restores the backup. While it waits, other changes are refused. If the computer restarts in that time, the new rules stay.
+
+A change can also be meant for one use, such as the desktop of the next login. It cannot be confirmed. The same process waits until it was used, until the time is over, or until the computer shuts down, and then puts the old state back.
+
+## Desktops
+
+Each file in `data/desktops` describes one desktop: its parts with the package names of the distributions, its sessions, and the programs that must exist. A part is *required*, *standard* or *optional*. `with` and `without` limit a part to distributions that offer, or do not offer, another package. APT decides what else is needed; the file only names what APT does not know, such as the X server that SDDM needs on Ubuntu.
+
+A desktop counts as installed only if a session file, its program and the window manager are there. Packages alone are not enough.
+
+DAST keeps four things apart:
+
+| | Where it is stored |
+|---|---|
+| Default for everybody | LightDM and newer SDDM: a file in `/etc`. GDM: the templates of AccountsService. Older SDDM: only its memory of the last session, which changes with every login. |
+| Choice of one person | AccountsService, for GDM and LightDM. SDDM has none. |
+| Running session | Read from the running programs and from logind |
+| Choice for one login | The places above, put back afterwards |
+
+LightDM has a pitfall. If its login screen asks for the name instead of listing people, as on Debian, it offers the session used last by anybody, and neither the choice of the person nor the default counts. DAST says so in the plan.
+
+`/var/lib/dast/desktops.json` lists the packages that came with each desktop and login manager. A removal suggests only those. Packages that another installed desktop or login manager lists, that were unused before, or that the computer needs to start or to be reached are excluded from the cleanup. The system's message bus is one of those: without it, every login waits for a timeout.
+
+Installing a desktop does not upgrade installed packages in passing. Only upgrades that a new package requires are made, and the plan lists them.
 
 ## Administrator rights
 

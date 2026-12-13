@@ -313,7 +313,7 @@ func lostConnection(t *testing.T, m *machine) {
 		x := m.interactive(c.user, c.term, c.command)
 		if c.term == "xterm" {
 			x.see("Software & Packages")
-			x.send(menu("Software & Packages"))
+			x.send(key("Software & Packages"))
 			x.see("Install by name")
 			x.send("2")
 			x.see("Recommended packages")

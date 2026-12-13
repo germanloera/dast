@@ -26,11 +26,12 @@ import (
 type image struct {
 	name, dir, file, sums string
 	hash                  func() hash.Hash
+	graphics              bool // a machine with a screen, for desktops
 }
 
 var images = []image{
-	{"debian-13", "https://cloud.debian.org/images/cloud/trixie/latest/", "debian-13-genericcloud-amd64.qcow2", "SHA512SUMS", sha512.New},
-	{"ubuntu-26.04", "https://cloud-images.ubuntu.com/releases/26.04/release/", "ubuntu-26.04-server-cloudimg-amd64.img", "SHA256SUMS", sha256.New},
+	{"debian-13", "https://cloud.debian.org/images/cloud/trixie/latest/", "debian-13-genericcloud-amd64.qcow2", "SHA512SUMS", sha512.New, false},
+	{"ubuntu-26.04", "https://cloud-images.ubuntu.com/releases/26.04/release/", "ubuntu-26.04-server-cloudimg-amd64.img", "SHA256SUMS", sha256.New, false},
 }
 
 // Throwaway password for machines that are reachable only from this host and
@@ -113,6 +114,7 @@ type machine struct {
 	admin  string // a second server for the test itself, once it runs
 	key    string
 	serial string
+	qmp    string // control socket of QEMU; only with graphics
 }
 
 func run(t *testing.T, name string, args ...string) string {
@@ -149,7 +151,11 @@ func boot(t *testing.T, img image) *machine {
 	}
 	seed, disk := filepath.Join(dir, "seed.iso"), filepath.Join(dir, "disk.qcow2")
 	run(t, "genisoimage", "-quiet", "-output", seed, "-volid", "cidata", "-joliet", "-rock", filepath.Join(dir, "user-data"), filepath.Join(dir, "meta-data"))
-	run(t, "qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, disk, "10G")
+	size, memory, cpus := "10G", "1536", "2"
+	if img.graphics {
+		size, memory, cpus = "40G", "4096", "4"
+	}
+	run(t, "qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, disk, size)
 
 	admin := ""
 	var held []net.Listener // both at once, so that the numbers differ
@@ -165,10 +171,15 @@ func boot(t *testing.T, img image) *machine {
 		l.Close()
 	}
 	var log bytes.Buffer
-	cmd := exec.Command("qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-m", "1536", "-smp", "2", "-display", "none", "-monitor", "none",
-		"-drive", "file="+disk+",if=virtio", "-drive", "file="+seed+",if=virtio,format=raw,readonly=on",
-		"-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:"+m.port+"-:22,hostfwd=tcp:127.0.0.1:"+admin+"-:2222", "-device", "virtio-net-pci,netdev=n0",
-		"-serial", "unix:"+m.serial+",server=on,wait=off")
+	args := []string{"-enable-kvm", "-cpu", "host", "-m", memory, "-smp", cpus, "-display", "none", "-monitor", "none",
+		"-drive", "file=" + disk + ",if=virtio", "-drive", "file=" + seed + ",if=virtio,format=raw,readonly=on",
+		"-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:" + m.port + "-:22,hostfwd=tcp:127.0.0.1:" + admin + "-:2222", "-device", "virtio-net-pci,netdev=n0",
+		"-serial", "unix:" + m.serial + ",server=on,wait=off"}
+	if img.graphics {
+		m.qmp = filepath.Join(dir, "qmp")
+		args = append(args, "-vga", "none", "-device", "virtio-vga", "-qmp", "unix:"+m.qmp+",server=on,wait=off")
+	}
+	cmd := exec.Command("qemu-system-x86_64", args...)
 	cmd.Stderr = &log
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

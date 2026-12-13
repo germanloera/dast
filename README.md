@@ -2,7 +2,7 @@
 
 DAST is a system administration tool for Debian, Ubuntu and their derivatives, inspired by openSUSE's YaST. It is one static executable that runs in any terminal: locally, over SSH or on a serial console. It needs no runtime, interpreter or extra library.
 
-**This is an early version.** It covers the daily administration of a computer, secure access to it and copying files between computers. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
+**This is an early version.** It covers the daily administration of a computer, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
 
 ## What works today
 
@@ -20,6 +20,7 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | Security & SSH: Servers | Install your key on another computer, check it, see and remove installed keys |
 | Security & SSH: Brute Force Protection | Block addresses that guess passwords for SSH, with rules, exceptions and history |
 | SCP - Secure Copy | Copy files and directories to and from one or several servers, checked with SHA-256; continue interrupted transfers; see the history |
+| Desktop Environment Manager | Install, choose, start once and remove Budgie, Cinnamon, GNOME, KDE Plasma, LXDE, LXQt, MATE and Xfce, several side by side; switch between GDM, SDDM and LightDM; start the computer with or without graphics; export the selection to another computer |
 | Backup & Restore | Back up files from `/etc`, see what a restore would change, and restore |
 | DAST Logs | Read and filter what DAST recorded |
 | Settings | Change DAST's own settings for all users |
@@ -57,6 +58,10 @@ Long lists can be filtered: type `/` and part of a name.
 - **Copying needs no `scp` or `sftp` on this computer.** DAST uses SFTP, and the older SCP protocol for servers that have nothing else.
 - **Existing files are skipped** unless you choose to replace them. Permissions and dates are kept only if you ask for it.
 - **Transfers stop when you leave their screen.** What arrived stays, and **Continue or retry** copies the rest.
+- **Desktops are installed small.** Minimal takes only what a working session needs, without recommended packages. It often has no terminal and no browser; **Custom** offers the parts one by one.
+- **"Installed" does not mean "works".** Whether a desktop runs on your graphics hardware shows at the first login. Drivers are not part of DAST yet.
+- **A desktop in use cannot be removed.** Removing one keeps what other desktops need, and never touches files in home directories. NetworkManager stays if a desktop brought it, because it may connect the computer by then.
+- **Changing the login manager counts from the next start on,** unless you choose to switch at once, which ends graphical sessions.
 - **DAST does not refresh package lists by itself.** The dashboard shows how old they are.
 - **Backups made before account changes contain password hashes.** Only root can read them.
 
@@ -78,6 +83,9 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/etc/dast/patterns` | Your own software patterns |
 | `/etc/ssh/sshd_config.d/00-dast.conf` | Rules for the SSH server |
 | `/etc/dast/guard.json` | Rules of the brute force protection |
+| `/etc/lightdm/lightdm.conf.d/90-dast.conf`, `/etc/sddm.conf.d/90-dast.conf` | Default desktop |
+| `/etc/accountsservice/user-templates` | Default desktop for GDM |
+| `/var/lib/dast/desktops.json` | Which packages came with which desktop, for a later removal |
 | `/usr/local/lib/dast/dast` | Copy of DAST for the protection service |
 | `/var/lib/dast-guard` | Blocked addresses and history |
 | `~/.config/dast/servers.json` | Your servers, without passwords |
@@ -101,9 +109,10 @@ make release    # amd64 and arm64, with SHA256SUMS
 make verify     # check the files against SHA256SUMS
 make check      # formatting, vet, tests, race detector
 make test-vm    # tests that change systems, in disposable VMs
+make test-desktops  # installs and starts every desktop in VMs
 ```
 
-The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`.
+The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`. `make test-desktops` needs 8 GB of free memory, downloads several GB more, and takes about an hour.
 
 ## Documentation
 
@@ -117,8 +126,7 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 5 | Desktop environments and display managers, with their software pattern |
-| 6 | Network, Wi-Fi, firewall rules, SSH port, hardware drivers, storage |
+| 6 | Network, Wi-Fi, firewall rules, SSH port, hardware and graphics drivers, storage |
 | 7 | Docker |
 | 8 | KVM, QEMU and libvirt |
 | 9 | Cockpit, security audit, wider backups, system logs |

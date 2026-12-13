@@ -97,6 +97,28 @@ With a locked root password, recovery mode often offers no shell. Start from oth
 
 DAST finishes the change anyway. Log in again and look at the last entries in **DAST Logs** or `/var/log/dast/dast.log`.
 
+## The login screen does not appear, or a desktop does not start
+
+Press Ctrl+Alt+F3 for a text console, or log in through SSH. `journalctl -b -u display-manager` shows why the login manager failed.
+
+- **Another desktop:** choose it in the session menu of the login screen.
+- **Another login manager:** open **Desktop Environment Manager**, **Login Managers** and make an installed one the default. By hand, for LightDM:
+
+  ```sh
+  echo /usr/sbin/lightdm > /etc/X11/default-display-manager
+  ln -sf /lib/systemd/system/lightdm.service /etc/systemd/system/display-manager.service
+  systemctl daemon-reload
+  ```
+
+  For SDDM the two paths are `/usr/bin/sddm` and `sddm.service`, for GDM `/usr/sbin/gdm3` and `gdm3.service`.
+- **No graphics at the next start:** choose **Disable Graphical Startup**, or run `systemctl set-default multi-user.target`. `systemctl set-default graphical.target` is the way back.
+
+Earlier defaults are in **Backup & Restore**, in the entries "before desktop...".
+
+## A desktop was chosen for one login, and the old choice did not return
+
+It returns after the login, after 15 minutes, or when the computer shuts down. If the computer lost power in that time, the choice stays. Choose your usual desktop on the login screen once.
+
 ## A file transfer was interrupted
 
 Open **SCP - Secure Copy** and choose **Continue or retry**. Files that arrived are not copied again, and large ones go on where they stopped.

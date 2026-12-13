@@ -79,7 +79,7 @@ systemctl daemon-reload`)
 	// The dashboard shows the failure and leads to it, on one screen.
 	d := m.interactive("alice", "xterm", "dast")
 	d.see("Dashboard")
-	d.send(menu("Dashboard"))
+	d.send(key("Dashboard"))
 	d.see("Refresh")
 	if s := d.screen(); !strings.Contains(s, "service failed: dast-bad") || !strings.Contains(s, "System ") || !strings.Contains(s, "Desktop") {
 		t.Errorf("the dashboard does not fit or is incomplete:\n%s", s)
