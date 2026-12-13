@@ -11,7 +11,7 @@ FLAGS   := -mod=vendor -trimpath -buildvcs=false
 
 export CGO_ENABLED = 0
 
-.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm test-desktops test-hardware test-devices clean
+.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm test-desktops test-hardware test-devices test-storage clean
 
 all: build
 
@@ -56,6 +56,9 @@ test-hardware: amd64 ## network changes in VMs with several network cards
 
 test-devices: amd64 ## devices, firmware and graphics drivers in VMs, some with Secure Boot
 	$(GO) test -mod=vendor -tags vmtest,devices -run TestDevices -count=1 -v -timeout 120m ./tests/vm
+
+test-storage: amd64 ## partitions, filesystems, mounts, LVM and mirrors on extra disks of VMs
+	$(GO) test -mod=vendor -tags vmtest,storage -run TestStorage -count=1 -v -timeout 90m ./tests/vm
 
 clean:
 	rm -rf build
