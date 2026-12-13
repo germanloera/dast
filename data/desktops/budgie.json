@@ -1,0 +1,38 @@
+{
+  "id": "budgie",
+  "name": "Budgie",
+  "description": "Simple and elegant desktop",
+  "sessions": ["budgie-desktop"],
+  "process": ["budgie-panel", "budgie-wm", "budgie-session"],
+  "programs": ["budgie-panel"],
+  "managers": ["lightdm", "gdm3"],
+  "components": [
+    {"kind": "session", "level": "required", "any": ["budgie-desktop"]},
+    {"kind": "window", "level": "required", "any": ["labwc"], "with": "budgie-desktop-services"},
+    {"kind": "display", "level": "required", "any": ["xserver-xorg"], "without": "budgie-desktop-services"},
+    {"kind": "icons", "level": "required", "any": ["adwaita-icon-theme"]},
+    {"kind": "bus", "level": "required", "any": ["dbus-user-session"]},
+    {"kind": "shell", "level": "standard", "any": ["budgie-desktop-view"]},
+    {"kind": "files", "level": "standard", "any": ["nemo"]},
+    {"kind": "terminal", "level": "standard", "any": ["gnome-terminal", "tilix"]},
+    {"kind": "lock", "level": "standard", "any": ["swaylock"], "with": "budgie-desktop-services"},
+    {"kind": "keyring", "level": "standard", "any": ["gnome-keyring"]},
+    {"kind": "storage", "level": "standard", "any": ["gvfs-backends"]},
+    {"kind": "sound", "level": "standard", "any": ["pipewire-pulse"]},
+    {"kind": "screenshot", "level": "standard", "any": ["gnome-screenshot"]},
+    {"kind": "polkit", "level": "standard", "any": ["policykit-1-gnome", "mate-polkit"]},
+    {"kind": "archive", "level": "optional", "any": ["file-roller"]},
+    {"kind": "apps", "level": "optional", "any": ["gedit", "gnome-text-editor"]},
+    {"kind": "apps", "level": "optional", "any": ["gnome-system-monitor"]},
+    {"kind": "apps", "level": "optional", "any": ["gnome-calculator"]},
+    {"kind": "theme", "level": "optional", "any": ["papirus-icon-theme"]},
+    {"kind": "theme", "level": "optional", "any": ["budgie-backgrounds"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-core"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-color-emoji"]},
+    {"kind": "accessibility", "level": "optional", "any": ["orca"]}
+  ],
+  "notes": [
+    "Budgie needs NetworkManager and its settings program; they cannot be left out.",
+    "Newer versions work only with Wayland, older ones only with X11."
+  ]
+}

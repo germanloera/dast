@@ -1,0 +1,42 @@
+{
+  "id": "lxde",
+  "name": "LXDE",
+  "description": "Very light desktop for old computers",
+  "sessions": ["LXDE"],
+  "process": ["lxsession"],
+  "programs": ["lxsession", "lxpanel", "openbox"],
+  "managers": ["lightdm"],
+  "components": [
+    {"kind": "session", "level": "required", "any": ["openbox-lxde-session"]},
+    {"kind": "panel", "level": "required", "any": ["lxpanel"]},
+    {"kind": "shell", "level": "required", "any": ["pcmanfm"]},
+    {"kind": "lock", "level": "required", "any": ["xtrlock"], "note": "LXDE needs a program that locks the screen; the first choice of its packages would bring LightDM"},
+    {"kind": "icons", "level": "required", "any": ["adwaita-icon-theme"]},
+    {"kind": "display", "level": "required", "any": ["xserver-xorg"]},
+    {"kind": "bus", "level": "required", "any": ["dbus-user-session"]},
+    {"kind": "terminal", "level": "standard", "any": ["lxterminal"]},
+    {"kind": "theme", "level": "standard", "any": ["lxappearance"]},
+    {"kind": "settings", "level": "standard", "any": ["lxrandr"]},
+    {"kind": "settings", "level": "standard", "any": ["lxinput"]},
+    {"kind": "apps", "level": "standard", "any": ["lxtask"]},
+    {"kind": "notifications", "level": "standard", "any": ["xfce4-notifyd", "notification-daemon"]},
+    {"kind": "network", "level": "optional", "any": ["network-manager-applet", "network-manager-gnome"]},
+    {"kind": "bluetooth", "level": "optional", "any": ["blueman"]},
+    {"kind": "sound", "level": "optional", "any": ["pavucontrol"]},
+    {"kind": "power", "level": "optional", "any": ["xfce4-power-manager"]},
+    {"kind": "screenshot", "level": "optional", "any": ["xfce4-screenshooter"]},
+    {"kind": "archive", "level": "optional", "any": ["xarchiver"]},
+    {"kind": "clipboard", "level": "optional", "any": ["clipit"]},
+    {"kind": "apps", "level": "optional", "any": ["gpicview"]},
+    {"kind": "apps", "level": "optional", "any": ["mousepad"]},
+    {"kind": "storage", "level": "optional", "any": ["gvfs"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-core"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-color-emoji"]},
+    {"kind": "accessibility", "level": "optional", "any": ["orca"]}
+  ],
+  "notes": [
+    "LXDE is hardly developed any more and works only with X11. LXQt is its successor.",
+    "On Ubuntu 26.04 its panel is drawn only in part, also with Ubuntu's own full installation.",
+    "The file manager also draws the desktop and is part of the session."
+  ]
+}

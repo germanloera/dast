@@ -1,0 +1,34 @@
+{
+  "id": "cinnamon",
+  "name": "Cinnamon",
+  "description": "Traditional desktop made by Linux Mint",
+  "sessions": ["cinnamon", "cinnamon-wayland", "cinnamon2d"],
+  "process": ["cinnamon"],
+  "programs": ["cinnamon", "cinnamon-session", "muffin"],
+  "managers": ["lightdm"],
+  "components": [
+    {"kind": "session", "level": "required", "any": ["cinnamon"]},
+    {"kind": "display", "level": "required", "any": ["xserver-xorg"]},
+    {"kind": "bus", "level": "required", "any": ["dbus-user-session"]},
+    {"kind": "terminal", "level": "standard", "any": ["gnome-terminal"]},
+    {"kind": "settings", "level": "standard", "any": ["cinnamon-l10n"], "note": "translations"},
+    {"kind": "keyring", "level": "standard", "any": ["gnome-keyring"]},
+    {"kind": "storage", "level": "standard", "any": ["gvfs-backends"]},
+    {"kind": "screenshot", "level": "standard", "any": ["gnome-screenshot"]},
+    {"kind": "archive", "level": "standard", "any": ["file-roller"]},
+    {"kind": "sound", "level": "standard", "any": ["pulseaudio-utils", "pipewire-pulse"]},
+    {"kind": "bluetooth", "level": "optional", "any": ["blueman"]},
+    {"kind": "archive", "level": "optional", "any": ["nemo-fileroller"]},
+    {"kind": "apps", "level": "optional", "any": ["xed", "gedit", "gnome-text-editor"]},
+    {"kind": "apps", "level": "optional", "any": ["gnome-system-monitor"]},
+    {"kind": "apps", "level": "optional", "any": ["gnome-calculator"]},
+    {"kind": "apps", "level": "optional", "any": ["xviewer", "loupe"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-core"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-color-emoji"]},
+    {"kind": "accessibility", "level": "optional", "any": ["orca"]}
+  ],
+  "notes": [
+    "Cinnamon needs its panel, file manager, screen lock, settings and NetworkManager; they cannot be left out.",
+    "The Wayland session is experimental."
+  ]
+}

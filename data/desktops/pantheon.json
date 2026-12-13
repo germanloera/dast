@@ -1,0 +1,22 @@
+{
+  "id": "pantheon",
+  "name": "Pantheon",
+  "description": "Desktop of elementary OS",
+  "sessions": ["pantheon", "pantheon-wayland", "pantheon-x11"],
+  "process": ["gala"],
+  "programs": ["gala"],
+  "managers": ["lightdm"],
+  "components": [
+    {"kind": "session", "level": "required", "any": ["elementary-session", "pantheon-session-manager"]},
+    {"kind": "window", "level": "required", "any": ["gala"]},
+    {"kind": "panel", "level": "required", "any": ["wingpanel"]},
+    {"kind": "shell", "level": "required", "any": ["io.elementary.dock", "plank"]},
+    {"kind": "bus", "level": "required", "any": ["dbus-user-session"]},
+    {"kind": "files", "level": "standard", "any": ["io.elementary.files"]},
+    {"kind": "terminal", "level": "standard", "any": ["io.elementary.terminal"]},
+    {"kind": "settings", "level": "standard", "any": ["io.elementary.settings", "io.elementary.switchboard"]}
+  ],
+  "notes": [
+    "Only elementary OS and its archives offer this desktop. DAST does not add foreign sources for it."
+  ]
+}

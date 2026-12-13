@@ -1,0 +1,43 @@
+{
+  "id": "plasma",
+  "name": "KDE Plasma",
+  "description": "Complete desktop with many settings",
+  "sessions": ["plasma", "plasmawayland", "plasmax11", "plasma-wayland"],
+  "process": ["plasmashell"],
+  "programs": ["plasmashell"],
+  "needs": {"plasmax11": ["kwin_x11"]},
+  "managers": ["sddm"],
+  "components": [
+    {"kind": "session", "level": "required", "any": ["plasma-workspace"]},
+    {"kind": "shell", "level": "required", "any": ["plasma-desktop"]},
+    {"kind": "window", "level": "required", "any": ["kwin-wayland"]},
+    {"kind": "session", "level": "required", "any": ["plasma-session-wayland"], "with": "plasma-session-wayland"},
+    {"kind": "bus", "level": "required", "any": ["dbus-user-session"]},
+    {"kind": "settings", "level": "standard", "any": ["systemsettings"]},
+    {"kind": "files", "level": "standard", "any": ["dolphin"]},
+    {"kind": "terminal", "level": "standard", "any": ["konsole"]},
+    {"kind": "display", "level": "standard", "any": ["kscreen"], "note": "settings for several screens"},
+    {"kind": "network", "level": "standard", "any": ["plasma-nm"]},
+    {"kind": "sound", "level": "standard", "any": ["plasma-pa"]},
+    {"kind": "power", "level": "standard", "any": ["powerdevil"]},
+    {"kind": "bluetooth", "level": "standard", "any": ["bluedevil"]},
+    {"kind": "screenshot", "level": "standard", "any": ["kde-spectacle"]},
+    {"kind": "archive", "level": "standard", "any": ["ark"]},
+    {"kind": "polkit", "level": "standard", "any": ["polkit-kde-agent-1"]},
+    {"kind": "keyring", "level": "standard", "any": ["kwalletmanager"]},
+    {"kind": "theme", "level": "standard", "any": ["breeze-gtk-theme"], "note": "makes GTK programs fit in"},
+    {"kind": "storage", "level": "standard", "any": ["udisks2"]},
+    {"kind": "apps", "level": "standard", "any": ["kate"]},
+    {"kind": "apps", "level": "optional", "any": ["gwenview"]},
+    {"kind": "apps", "level": "optional", "any": ["okular"]},
+    {"kind": "apps", "level": "optional", "any": ["plasma-discover"]},
+    {"kind": "apps", "level": "optional", "any": ["kinfocenter"]},
+    {"kind": "x11", "level": "optional", "any": ["plasma-session-x11", "kwin-x11"], "note": "adds a session for X11"},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-core"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-color-emoji"]},
+    {"kind": "accessibility", "level": "optional", "any": ["orca"]}
+  ],
+  "notes": [
+    "Plasma contains its launcher, clipboard and notifications; they cannot be left out."
+  ]
+}

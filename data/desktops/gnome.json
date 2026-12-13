@@ -1,0 +1,41 @@
+{
+  "id": "gnome",
+  "name": "GNOME",
+  "description": "Modern desktop that is controlled from one overview",
+  "sessions": ["gnome", "ubuntu", "gnome-wayland", "gnome-xorg", "ubuntu-xorg"],
+  "process": ["gnome-shell"],
+  "programs": ["gnome-session", "gnome-shell"],
+  "managers": ["gdm3"],
+  "components": [
+    {"kind": "session", "level": "required", "any": ["gnome-session", "ubuntu-session"]},
+    {"kind": "shell", "level": "required", "any": ["gnome-shell"]},
+    {"kind": "bus", "level": "required", "any": ["dbus-user-session"]},
+    {"kind": "settings", "level": "standard", "any": ["gnome-control-center"]},
+    {"kind": "files", "level": "standard", "any": ["nautilus"]},
+    {"kind": "terminal", "level": "standard", "any": ["gnome-terminal", "ptyxis", "gnome-console"]},
+    {"kind": "keyring", "level": "standard", "any": ["gnome-keyring"]},
+    {"kind": "keyring", "level": "standard", "any": ["libpam-gnome-keyring"]},
+    {"kind": "storage", "level": "standard", "any": ["gvfs-backends"]},
+    {"kind": "theme", "level": "standard", "any": ["ubuntu-session"], "note": "the look of Ubuntu"},
+    {"kind": "theme", "level": "standard", "any": ["gnome-backgrounds"]},
+    {"kind": "apps", "level": "standard", "any": ["gnome-text-editor"]},
+    {"kind": "apps", "level": "standard", "any": ["gnome-system-monitor"]},
+    {"kind": "apps", "level": "standard", "any": ["gnome-calculator"]},
+    {"kind": "apps", "level": "standard", "any": ["gnome-disk-utility"]},
+    {"kind": "apps", "level": "standard", "any": ["loupe", "eog"]},
+    {"kind": "apps", "level": "standard", "any": ["papers", "evince"]},
+    {"kind": "network", "level": "optional", "any": ["network-manager"]},
+    {"kind": "bluetooth", "level": "optional", "any": ["gnome-bluetooth-sendto"]},
+    {"kind": "archive", "level": "optional", "any": ["file-roller"]},
+    {"kind": "settings", "level": "optional", "any": ["gnome-tweaks"]},
+    {"kind": "apps", "level": "optional", "any": ["gnome-software"]},
+    {"kind": "x11", "level": "optional", "any": ["gnome-session-xsession"], "note": "adds a session for X11"},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-core"]},
+    {"kind": "fonts", "level": "optional", "any": ["fonts-noto-color-emoji"]},
+    {"kind": "accessibility", "level": "optional", "any": ["orca"]}
+  ],
+  "notes": [
+    "GNOME contains its panel, launcher, notifications, screen lock and screenshots; they cannot be left out.",
+    "Files and Settings are dependencies of GNOME in some releases and are then installed with every selection."
+  ]
+}
