@@ -61,6 +61,7 @@ func init() {
 		{"Services", (*App).services},
 		{"Security & SSH", (*App).security},
 		{"SCP - Secure Copy", (*App).transfers},
+		{"Desktop Environment Manager", (*App).desktops},
 		{"Backup & Restore", (*App).backups},
 		{"DAST Logs", (*App).logs},
 		{"Settings", (*App).settings},
@@ -261,7 +262,9 @@ func outcomeDocument(o operation.Outcome) ui.Document {
 	title, text := "Done", "The change was made and checked."
 	switch o.Status {
 	case operation.Done:
-		if o.Trial != nil {
+		if o.Trial != nil && o.Trial.Once {
+			text = "The change was made and checked. It returns by itself after it was used once."
+		} else if o.Trial != nil {
 			title, text = "Done - please confirm", "The change was made and checked, but it returns by itself unless you confirm it on the next screen."
 		}
 	case operation.Nothing:
@@ -317,7 +320,7 @@ var presets = []preset{
 	{"Firewall", []string{"/etc/nftables.conf", "/etc/ufw", "/etc/default/ufw", "/etc/firewalld", "/etc/iptables"}},
 	{"Mounts", []string{"/etc/fstab", "/etc/crypttab"}},
 	{"Users, groups and sudo", []string{"/etc/passwd", "/etc/group", "/etc/subuid", "/etc/subgid", "/etc/sudoers", "/etc/sudoers.d"}},
-	{"Graphical login", []string{"/etc/X11", "/etc/gdm3", "/etc/sddm.conf", "/etc/sddm.conf.d", "/etc/lightdm"}},
+	{"Graphical login", []string{"/etc/X11", "/etc/gdm3", "/etc/sddm.conf", "/etc/sddm.conf.d", "/etc/lightdm", "/etc/accountsservice", "/etc/systemd/system/display-manager.service", "/etc/systemd/system/default.target"}},
 	{"DAST settings", []string{"/etc/dast"}},
 }
 

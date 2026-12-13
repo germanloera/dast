@@ -246,16 +246,21 @@ func (a *App) importPattern() {
 }
 
 func readPattern(p string) (patterns.Definition, error) {
-	h, err := os.Open(p)
-	if err != nil {
-		return patterns.Definition{}, err
-	}
-	defer h.Close()
-	b, err := io.ReadAll(io.LimitReader(h, patterns.MaxFile+1))
+	b, err := readSome(p, patterns.MaxFile+1)
 	if err != nil {
 		return patterns.Definition{}, err
 	}
 	return patterns.Parse(b)
+}
+
+// readSome reads a file of the user up to a limit.
+func readSome(p string, limit int64) ([]byte, error) {
+	h, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer h.Close()
+	return io.ReadAll(io.LimitReader(h, limit))
 }
 
 func (a *App) exportPattern(d patterns.Definition) {

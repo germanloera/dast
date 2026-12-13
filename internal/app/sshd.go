@@ -130,6 +130,10 @@ func (a *App) answer(id string, t *operation.Trial) bool {
 // trial asks whether a change that could lock the user out may stay. It
 // returns true if it was kept.
 func (a *App) trial(t *operation.Trial) bool {
+	if t.Once {
+		a.onceWaiting(t)
+		return true
+	}
 	seen := "not checked yet"
 	for {
 		p, err := operation.PendingTrial(a.Host.FS)
