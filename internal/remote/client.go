@@ -20,7 +20,9 @@ import (
 const (
 	dialTimeout  = 10 * time.Second
 	loginTimeout = 60 * time.Second // servers may look up names or wait on purpose
-	maxOutput    = 4 << 20
+	aliveEvery   = 15 * time.Second
+	aliveLimit   = 45 * time.Second // a busy line answers late
+	maxOutput    = 16 << 20
 )
 
 // Auth is how to log in. Exactly what is given is offered to the server.
@@ -45,6 +47,39 @@ func (c *Client) Close() error {
 		c.agent.Close()
 	}
 	return c.Client.Close()
+}
+
+// Alive asks the server for a sign of life.
+func (c *Client) Alive(limit time.Duration) bool {
+	answer := make(chan error, 1)
+	go func() {
+		_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
+		answer <- err // refusing the request is an answer, too
+	}()
+	select {
+	case err := <-answer:
+		return err == nil
+	case <-time.After(limit):
+		return false
+	}
+}
+
+// watch closes a connection that has gone silent, so that nothing waits
+// forever on a network that is no longer there.
+func (c *Client) watch() {
+	end := make(chan struct{})
+	go func() { _ = c.Wait(); close(end) }()
+	for {
+		select {
+		case <-end:
+			return
+		case <-time.After(aliveEvery):
+		}
+		if !c.Alive(aliveLimit) {
+			c.Client.Close()
+			return
+		}
+	}
 }
 
 // errSeen ends a handshake that was only made to see the server's key.
@@ -121,6 +156,9 @@ func explain(err error) error {
 // ErrRefused reports that the server accepted none of the offered ways.
 var ErrRefused = errors.New("the server refused the login: wrong user, password or key, or this way to log in is not allowed there")
 
+// ErrIdentity reports that the server did not show the key on record.
+var ErrIdentity = errors.New("the identity of the server is not confirmed; nothing was sent to it")
+
 // recorder remembers which key the server accepted, which is the last one that
 // had to sign.
 type recorder struct {
@@ -152,7 +190,7 @@ func (h Hosts) Connect(ctx context.Context, s Server, a Auth) (*Client, error) {
 		HostKeyCallback: func(_ string, remote net.Addr, key ssh.PublicKey) error {
 			id, err := h.compare(s.Address(), remote, key)
 			if err == nil && id.State != Known {
-				err = errors.New("the identity of the server is not confirmed; nothing was sent to it")
+				err = ErrIdentity
 			}
 			return err
 		}}
@@ -205,6 +243,7 @@ func (h Hosts) Connect(ctx context.Context, s Server, a Auth) (*Client, error) {
 		c.KeyInUse = ""
 	}
 	c.Client, done = ssh.NewClient(cc, chans, reqs), true
+	go c.watch()
 	return c, nil
 }
 
