@@ -98,6 +98,9 @@ type Plan struct {
 	// before it is taken back. Rollback must then work on a new operation,
 	// from its parameters and the backup alone.
 	Trial time.Duration `json:"trial,omitempty"`
+	// Once marks a trial that nobody confirms: the change is meant to return,
+	// after Trial or as soon as the operation, an Ender, says so.
+	Once bool `json:"once,omitempty"`
 	// Phrase must be typed to confirm a destructive operation.
 	Phrase string `json:"phrase,omitempty"`
 	// State fingerprints what the plan was based on, so that a change made
@@ -141,6 +144,12 @@ type Resulter interface{ Result() any }
 // UndoVerifier checks that Rollback restored state that is not in files.
 type UndoVerifier interface {
 	VerifyUndo(context.Context, *Env) error
+}
+
+// Ender tells when a change that is made only once has served its purpose. It is
+// asked every second, always on the same value.
+type Ender interface {
+	Ended(context.Context, *Env) bool
 }
 
 // Reporter tells how far a change got that failed and cannot be undone.
@@ -261,6 +270,9 @@ func Execute(ctx context.Context, env *Env, op Operation, c Confirmation) (o Out
 	if t, err := PendingTrial(env.FS); !ending && (err != nil || t != nil) {
 		if err == nil {
 			err = fmt.Errorf("%q still waits for your confirmation; keep it or take it back first", t.Summary)
+			if t != nil && t.Once {
+				err = fmt.Errorf("%q still waits to be used; take it back first", t.Summary)
+			}
 		}
 		return refuse(err)
 	}

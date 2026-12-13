@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -150,7 +151,13 @@ func watch(env *operation.Env, id string) error {
 	}
 	if env.FS.Exists("/run/systemd/system") {
 		_, err := env.Run.Run(context.Background(), execx.Cmd{Name: "systemd-run", Args: []string{"--quiet", "--collect", "--unit=dast-trial-" + id,
-			"--description=DAST: take back a change that is not confirmed", "--property=Type=exec", "--", self, permissions.HelperArg, permissions.TrialArg, id}})
+			"--description=DAST: take back a change that is not confirmed", "--property=Type=exec",
+			// A stop must not reach the tools it runs, only DAST itself.
+			"--property=KillMode=mixed",
+			// When the computer shuts down, units stop in the reverse order: the
+			// login manager first, so that it cannot store anything afterwards,
+			// and what is needed to take the change back last.
+			"--property=After=dbus.service polkit.service accounts-daemon.service", "--property=Before=display-manager.service", "--", self, permissions.HelperArg, permissions.TrialArg, id}})
 		return err
 	}
 	cmd := exec.Command(self, permissions.HelperArg, permissions.TrialArg, id)
@@ -173,7 +180,43 @@ func Trial(id string) error {
 		return err
 	}
 	env.Progress = nil
-	return operation.Watch(context.Background(), env, Registry(), id)
+	term, stop := make(chan os.Signal, 1), make(chan struct{})
+	signal.Notify(term, syscall.SIGTERM)
+	go func() {
+		for range term {
+			// Only the end of the whole system counts; nothing else may stop
+			// the automatic return.
+			state, err := systemState(env)
+			if state == "stopping" {
+				close(stop)
+				return
+			}
+			env.Log.Warn("request to end the automatic return ignored", "state", state, "error", err)
+		}
+	}()
+	return operation.Watch(context.Background(), env, Registry(), id, stop)
+}
+
+var statePause = 300 * time.Millisecond
+
+// systemState asks systemd what the computer is doing. Without systemd a
+// request to end only comes from a shutdown. The answer decides whether a
+// change returns in time, so a question without one is repeated.
+func systemState(env *operation.Env) (state string, err error) {
+	if !env.FS.Exists("/run/systemd/system") {
+		return "stopping", nil
+	}
+	for range 10 {
+		var r execx.Result
+		// An exit status above 0 is normal: it stands for every other state
+		// than "running".
+		r, err = env.Run.Run(context.Background(), execx.Cmd{Name: "systemctl", Args: []string{"is-system-running"}})
+		if state = strings.TrimSpace(r.Stdout); state != "" {
+			return state, nil
+		}
+		time.Sleep(statePause)
+	}
+	return "", err
 }
 
 // Helper runs the privileged helper.

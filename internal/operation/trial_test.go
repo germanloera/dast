@@ -48,7 +48,7 @@ func end(t *testing.T, env *operation.Env, reg operation.Registry, how, id strin
 
 func TestTrialReturnsByItself(t *testing.T) {
 	env, reg, o := startTrial(t, time.Second)
-	if err := operation.Watch(context.Background(), env, reg, o.Trial.ID); err != nil || !unchanged(env) {
+	if err := operation.Watch(context.Background(), env, reg, o.Trial.ID, nil); err != nil || !unchanged(env) {
 		t.Fatal("the old state did not return", err)
 	}
 	if p, err := operation.PendingTrial(env.FS); p != nil || err != nil {
@@ -71,7 +71,7 @@ func TestTrialConfirmed(t *testing.T) {
 	if r := end(t, env, reg, operation.TrialKeep, o.Trial.ID); r.Status != operation.Done {
 		t.Fatal(r)
 	}
-	if err := operation.Watch(context.Background(), env, reg, o.Trial.ID); err != nil || unchanged(env) {
+	if err := operation.Watch(context.Background(), env, reg, o.Trial.ID, nil); err != nil || unchanged(env) {
 		t.Error("a confirmed change was taken back", err)
 	}
 }
@@ -103,5 +103,67 @@ func TestTrialNeedsAWatcher(t *testing.T) {
 	}
 	if p, _ := operation.PendingTrial(env.FS); p != nil {
 		t.Error("a trial was left behind")
+	}
+}
+
+// single is a change for one use that ends when used is closed.
+type single struct {
+	edit
+	used chan struct{}
+}
+
+func (s *single) Ended(context.Context, *operation.Env) bool {
+	select {
+	case <-s.used:
+		return true
+	default:
+		return false
+	}
+}
+
+func TestChangeForOneUse(t *testing.T) {
+	for _, how := range []string{"used", "shutdown", "time"} {
+		t.Run(how, func(t *testing.T) {
+			env := newEnv(t)
+			env.Watch = func(string) error { return nil }
+			p := trialPlan(time.Hour)
+			if how == "time" {
+				p = trialPlan(time.Second)
+			}
+			p.Once = true
+			used, stop := make(chan struct{}), make(chan struct{})
+			reg := operation.Registry{"test.edit": func([]byte) (operation.Operation, error) {
+				return &single{edit{level: operation.Reversible, plan: p}, used}, nil
+			}}
+			op, _ := reg.New("test.edit", nil)
+			o := operation.Execute(context.Background(), env, op, confirmed(t, env, op).WithParams([]byte(`{}`)))
+			if o.Status != operation.Done || o.Trial == nil || !o.Trial.Once {
+				t.Fatalf("%+v", o)
+			}
+			if r := end(t, env, reg, operation.TrialKeep, o.Trial.ID); r.Status != operation.Refused {
+				t.Error("it can be kept", r)
+			}
+			switch how {
+			case "used":
+				close(used)
+			case "shutdown":
+				close(stop)
+			}
+			if err := operation.Watch(context.Background(), env, reg, o.Trial.ID, stop); err != nil || !unchanged(env) {
+				t.Error("the old state did not return", err)
+			}
+		})
+	}
+}
+
+func TestShutdownKeepsOtherTrials(t *testing.T) {
+	env, reg, o := startTrial(t, time.Hour)
+	stop := make(chan struct{})
+	close(stop)
+	if err := operation.Watch(context.Background(), env, reg, o.Trial.ID, stop); err != nil || unchanged(env) {
+		t.Error("the change was taken back", err)
+	}
+	if p, _ := operation.PendingTrial(env.FS); p == nil {
+		t.Error("the change no longer waits for its confirmation")
 	}
 }

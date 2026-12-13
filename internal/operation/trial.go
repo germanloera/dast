@@ -33,6 +33,8 @@ type Trial struct {
 	Actor     string          `json:"actor"`
 	Started   time.Time       `json:"started"`
 	Until     time.Time       `json:"until"`
+	// Once is set if the change returns in any case. See Plan.Once.
+	Once bool `json:"once,omitempty"`
 	// Deadline counts seconds since the system started, so that setting the
 	// clock does not matter.
 	Deadline int64 `json:"deadline"`
@@ -71,7 +73,7 @@ func arm(env *Env, op Operation, p Plan, params []byte, ref string) (*Trial, err
 	if env.Watch == nil {
 		return nil, errors.New("the automatic return cannot be prepared here")
 	}
-	t := &Trial{ID: fsx.RandomID(8), Operation: op.ID(), Params: params, Summary: p.Summary, Backup: ref, Actor: env.Actor,
+	t := &Trial{ID: fsx.RandomID(8), Operation: op.ID(), Params: params, Summary: p.Summary, Backup: ref, Actor: env.Actor, Once: p.Once,
 		Started: env.Now().UTC(), Until: env.Now().Add(p.Trial).UTC(), Deadline: uptime() + int64(p.Trial/time.Second)}
 	b, err := json.Marshal(t)
 	if err != nil {
@@ -99,7 +101,7 @@ func revert(ctx context.Context, env *Env, reg Registry, t *Trial) error {
 	if u, ok := op.(UndoVerifier); ok && err == nil {
 		err = guard(func() error { return u.VerifyUndo(ctx, env) })
 	}
-	if err == nil {
+	if err == nil && t.Backup != "" {
 		diff, derr := env.Backups.Diff(t.Backup)
 		if err = derr; err == nil && len(diff) > 0 {
 			err = fmt.Errorf("%d files still differ from the backup, first %s", len(diff), diff[0].Path)
@@ -113,9 +115,21 @@ func revert(ctx context.Context, env *Env, reg Registry, t *Trial) error {
 
 // Watch waits for the end of a trial and then takes the change back, unless it
 // was confirmed. It is the body of a process of its own.
-func Watch(ctx context.Context, env *Env, reg Registry, id string) error {
+//
+// A change that is made only once also returns when the computer shuts down,
+// which stop announces. Other changes are kept then.
+func Watch(ctx context.Context, env *Env, reg Registry, id string, stop <-chan struct{}) error {
 	log := env.Log.With("category", logging.Operation, "operation", "trial", "trial", id)
-	for failed := 0; ; time.Sleep(time.Second) {
+	var ender Ender
+	ending := false
+	pause := func() {
+		select {
+		case <-stop:
+			ending, stop = true, nil
+		case <-time.After(time.Second):
+		}
+	}
+	for failed := 0; ; pause() {
 		t, err := PendingTrial(env.FS)
 		if err != nil {
 			return err
@@ -123,7 +137,17 @@ func Watch(ctx context.Context, env *Env, reg Registry, id string) error {
 		if t == nil || t.ID != id {
 			return nil // confirmed or already taken back
 		}
-		if t.Left() > 0 {
+		if t.Once && ender == nil {
+			op, err := reg.New(t.Operation, t.Params)
+			if err != nil {
+				return err
+			}
+			ender, _ = op.(Ender)
+		}
+		if ending && !t.Once {
+			return nil
+		}
+		if t.Left() > 0 && !ending && (ender == nil || !ender.Ended(ctx, env)) {
 			continue
 		}
 		unlock, err := lock(env)
@@ -136,7 +160,9 @@ func Watch(ctx context.Context, env *Env, reg Registry, id string) error {
 		}
 		unlock()
 		if err == nil {
-			if t != nil {
+			if t != nil && t.Once {
+				log.Info("change for one use was taken back", "summary", t.Summary)
+			} else if t != nil {
 				log.Warn("change was not confirmed in time and was taken back", "summary", t.Summary, "backup", t.Backup)
 			}
 			return nil
@@ -174,6 +200,9 @@ func (e *endTrial) Validate(_ context.Context, env *Env) (err error) {
 	}
 	if e.t == nil || e.t.ID != e.p.ID {
 		return errors.New("this change no longer waits for an answer: it was already confirmed or taken back")
+	}
+	if e.t.Once && e.id == TrialKeep {
+		return errors.New("this change is meant for one use only")
 	}
 	return nil
 }
