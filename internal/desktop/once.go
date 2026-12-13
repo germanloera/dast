@@ -128,7 +128,7 @@ func (o *once) Apply(ctx context.Context, env *operation.Env) error {
 	if err := services.New(env.Run, env.FS).Do(ctx, services.Restart, o.dm.Name); err != nil {
 		return err
 	}
-	return waitScreen(ctx, env, o.dm.Name)
+	return WaitScreen(ctx, env, o.dm.Name)
 }
 
 func (o *once) Verify(ctx context.Context, env *operation.Env) error {

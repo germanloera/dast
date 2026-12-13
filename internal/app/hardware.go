@@ -19,6 +19,12 @@ func (a *App) hardware() {
 		if len(bad) > 0 {
 			m.add("Devices that do not work", fmt.Sprint(len(bad)), func() { a.devices(v, "Devices that do not work", bad) })
 		}
+		if w := v.Wanted(); len(w) > 0 {
+			m.add("Install missing firmware", fmt.Sprint(len(w), " packages"), func() { a.firmware(v) })
+		}
+		if len(v.Of(hardware.Graphics)) > 0 {
+			m.add("Graphics drivers", "", a.graphics)
+		}
 		m.add("Computer", a.report.Hardware.CPUModel, a.computer)
 		for _, k := range hardware.Kinds {
 			l := v.Of(k)
