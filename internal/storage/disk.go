@@ -494,9 +494,11 @@ type part struct {
 	disk *Node
 	n    *Node // for Delete
 	size uint64
-	fs   Filesystem
-	dump string
-	at   string
+	// start is the first sector of the largest free place.
+	start uint64
+	fs    Filesystem
+	dump  string
+	at    string
 }
 
 func (*part) ID() string { return PartID }
@@ -550,13 +552,14 @@ func (o *part) Validate(ctx context.Context, env *operation.Env) (err error) {
 		if err := o.v.need("sfdisk"); err != nil {
 			return err
 		}
-		free, err := of(env).free(ctx, o.disk.Path)
+		free, start, err := of(env).free(ctx, o.disk.Path)
 		if err != nil {
 			return err
 		}
 		if want := max(o.size, 1<<20); free < want {
 			return fmt.Errorf("the largest free place on %s has %s", o.disk.Path, Size(free))
 		}
+		o.start = start
 		return nil
 	}
 	return fmt.Errorf("unknown action %q", o.p.Action)
@@ -581,19 +584,19 @@ func (v View) active(d *Node) string {
 	return strings.Join(v.Uses(d), "; ")
 }
 
-// free returns the largest free place on a disk.
-func (s system) free(ctx context.Context, disk string) (most uint64, err error) {
+// free returns the size of the largest free place on a disk and where it starts.
+func (s system) free(ctx context.Context, disk string) (most, start uint64, err error) {
 	out, err := s.out(ctx, "sfdisk", "--list-free", "--bytes", "--quiet", disk)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for _, l := range strings.Split(out, "\n") {
 		var a, b, n, size uint64
-		if _, err := fmt.Sscan(l, &a, &b, &n, &size); err == nil {
-			most = max(most, size)
+		if _, err := fmt.Sscan(l, &a, &b, &n, &size); err == nil && size > most {
+			most, start = size, a
 		}
 	}
-	return most, nil
+	return most, start, nil
 }
 
 func (o *part) Plan(context.Context, *operation.Env) (operation.Plan, error) {
@@ -641,6 +644,9 @@ func (o *part) Apply(ctx context.Context, env *operation.Env) (err error) {
 	line := "type=" + fs.partType(o.disk.Table)
 	if o.size > 0 {
 		line = fmt.Sprintf("size=%dMiB, ", o.size>>20) + line
+	} else {
+		// By itself sfdisk takes the first free place on tables of the type dos.
+		line = fmt.Sprintf("start=%d, ", o.start) + line
 	}
 	if err := s.sfdisk(ctx, true, line+"\n", "--append", o.disk.Path); err != nil {
 		return err

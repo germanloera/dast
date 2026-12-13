@@ -165,6 +165,11 @@ func (o *mount) Validate(ctx context.Context, env *operation.Env) (err error) {
 	if i, err := env.FS.Lstat(o.p.Target); err == nil && !i.IsDir() {
 		return fmt.Errorf("%s is not a directory", o.p.Target)
 	}
+	// Programs of the system have their data here, also the list of installed
+	// packages and the backups of DAST.
+	if l, err := env.FS.ReadDir(o.p.Target); err == nil && len(l) > 0 && strings.HasPrefix(o.p.Target, "/var/") && (!o.has || o.old.Target != o.p.Target) {
+		return fmt.Errorf("%s holds data of the running system, which would be hidden. Choose an empty directory", o.p.Target)
+	}
 	if o.p.Owner != "" {
 		db, err := users.Load(env.FS)
 		if err != nil {
@@ -201,8 +206,12 @@ func (o *mount) make() Entry {
 	if o.p.Owner != "" && owned(e.FS) {
 		opts = append(opts, "uid="+strconv.Itoa(o.uid), "gid="+strconv.Itoa(o.gid), "umask=022")
 	}
-	if o.p.Options != "" {
-		opts = append(opts, strings.Split(o.p.Options, ",")...)
+	for _, x := range strings.Split(o.p.Options, ",") {
+		k, _, _ := strings.Cut(x, "=")
+		// Options from before name the old owner, and the last one counts.
+		if x != "" && !(o.p.Owner != "" && owned(e.FS) && slices.Contains([]string{"uid", "gid", "umask"}, k)) {
+			opts = append(opts, x)
+		}
 	}
 	e.Options = strings.Join(opts, ",")
 	return e

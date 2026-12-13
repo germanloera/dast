@@ -143,6 +143,9 @@ func (o *group) Validate(ctx context.Context, env *operation.Env) (err error) {
 		if len(o.g.Volumes) > 0 {
 			return fmt.Errorf("%s still has volumes; delete them first", o.g.Name)
 		}
+		if o.g.Missing > 0 {
+			return fmt.Errorf("devices of %s are missing; nothing is changed in this state", o.g.Name)
+		}
 		return nil
 	}
 	return fmt.Errorf("unknown action %q", o.p.Action)
@@ -232,6 +235,7 @@ type volume struct {
 	n    *Node
 	size uint64
 	fs   Filesystem
+	made bool // by this operation
 }
 
 func (*volume) ID() string { return VolumeID }
@@ -267,8 +271,17 @@ func (o *volume) Validate(ctx context.Context, env *operation.Env) (err error) {
 		if !has {
 			return fmt.Errorf("there is no volume %s in %s", o.p.Name, o.g.Name)
 		}
+		for _, x := range o.g.Volumes {
+			// LVM would delete these too. Snapshots in a pool stand alone.
+			if x.In == o.p.Name || x.Origin == o.p.Name && x.In == "" {
+				return fmt.Errorf("the volume %s depends on %s and would be lost too; delete it first", x.Name, o.p.Name)
+			}
+		}
+		if slices.ContainsFunc(o.g.Volumes, func(x Volume) bool { return x.Name == o.p.Name && x.Pool }) {
+			return fmt.Errorf("%s is a pool for other volumes, which DAST does not change", o.p.Name)
+		}
 		if o.n = o.v.Find(Mapped(o.g.Name, o.p.Name)); o.n == nil {
-			return nil // switched off, so nothing uses it
+			return fmt.Errorf("the volume %s is switched off, so DAST cannot see what is on it. Switch it on first: lvchange -ay %s/%s", o.p.Name, o.g.Name, o.p.Name)
 		}
 		return o.v.MayChange(o.n)
 	case Add:
@@ -298,12 +311,9 @@ func (o *volume) Validate(ctx context.Context, env *operation.Env) (err error) {
 func (o *volume) Plan(context.Context, *operation.Env) (operation.Plan, error) {
 	p := operation.Plan{State: operation.Fingerprint(fmt.Sprint(o.g))}
 	if o.p.Action == Delete {
-		p.Summary, p.Phrase = "Delete the volume "+o.path(), o.p.Name
-		p.Changes = []operation.Change{{Subject: o.path(), Action: "DELETE"}}
-		if o.n != nil {
-			p.Summary, p.State = "Delete the volume "+o.v.identity(o.n), operation.Fingerprint(p.State, o.v.state(o.n))
-			p.Changes = o.v.gone(o.n)
-		}
+		p.Summary, p.Phrase = "Delete the volume "+o.v.identity(o.n), o.p.Name
+		p.State = operation.Fingerprint(p.State, o.v.state(o.n))
+		p.Changes = o.v.gone(o.n)
 		p.NoUndo, p.Warnings = "what was on it cannot be brought back", []string{"everything on this volume is lost for good"}
 		p.Commands = []string{"lvremove " + o.path()}
 		return p, nil
@@ -333,14 +343,16 @@ func (o *volume) args() []string {
 func (o *volume) Apply(ctx context.Context, env *operation.Env) error {
 	s := of(env)
 	if o.p.Action == Delete {
-		if o.n != nil {
-			if err := alone(env.FS, o.n.Path); err != nil {
-				return err
-			}
+		if err := alone(env.FS, o.n.Path); err != nil {
+			return err
 		}
 		return errors.Join(s.do(ctx, "lvm", "lvremove", "--yes", o.p.Group+"/"+o.p.Name), s.settle(ctx))
 	}
-	if err := errors.Join(s.do(ctx, "lvm", append([]string{"lvcreate"}, o.args()...)...), s.settle(ctx)); err != nil {
+	if err := s.do(ctx, "lvm", append([]string{"lvcreate"}, o.args()...)...); err != nil {
+		return err // lvcreate leaves nothing behind
+	}
+	o.made = true
+	if err := s.settle(ctx); err != nil {
 		return err
 	}
 	if o.p.FS != "" {
@@ -383,6 +395,9 @@ func (o *volume) Verify(ctx context.Context, env *operation.Env) error {
 }
 
 func (o *volume) Rollback(ctx context.Context, env *operation.Env, _ string) error {
+	if !o.made {
+		return nil // if there is one now, it belongs to somebody else
+	}
 	if _, ok, err := o.exists(ctx, env); err != nil || !ok {
 		return err
 	}
@@ -391,6 +406,9 @@ func (o *volume) Rollback(ctx context.Context, env *operation.Env, _ string) err
 
 // VerifyUndo implements operation.UndoVerifier.
 func (o *volume) VerifyUndo(ctx context.Context, env *operation.Env) error {
+	if !o.made {
+		return nil
+	}
 	if _, ok, err := o.exists(ctx, env); err != nil || ok {
 		return errors.Join(err, errors.New("the new volume may still be there"))
 	}
@@ -553,6 +571,10 @@ func (o *raid) Plan(_ context.Context, env *operation.Env) (operation.Plan, erro
 		p.Summary = "Delete the RAID " + o.a.Name + ", " + Size(o.a.Size)
 		p.Changes = o.v.gone(o.n)
 		for _, m := range o.a.Members {
+			if m.State == Gone {
+				p.Warnings = append(p.Warnings, m.Path+" is not connected, so its copy of the data stays on it. If it comes back, the RAID appears again with this disk alone")
+				continue
+			}
 			p.Changes = append(p.Changes, operation.Change{Subject: m.Path, Action: "becomes free"})
 		}
 		state = append(state, o.v.state(o.n))
@@ -612,13 +634,21 @@ func (o *raid) Apply(ctx context.Context, env *operation.Env) error {
 	if err := s.do(ctx, "mdadm", "--stop", o.a.Path); err != nil {
 		return err
 	}
+	var errs []error
 	for _, m := range o.a.Members {
+		if m.State == Gone {
+			continue
+		}
 		if err := s.do(ctx, "mdadm", "--zero-superblock", m.Path); err != nil {
-			return err
+			if strings.Contains(m.State, "faulty") { // a broken disk cannot be written
+				env.Log.Warn("the marks on a failed device stay", "path", m.Path, "error", err)
+				continue
+			}
+			errs = append(errs, err)
 		}
 	}
 	m := uuidRE.FindString(out)
-	return errors.Join(s.settle(ctx), s.conf(ctx, env, func(l []string) []string {
+	return errors.Join(errors.Join(errs...), s.settle(ctx), s.conf(ctx, env, func(l []string) []string {
 		return slices.DeleteFunc(l, func(x string) bool { return strings.HasPrefix(x, "ARRAY ") && m != "" && strings.Contains(x, m) })
 	}))
 }
@@ -742,6 +772,13 @@ func (o *grow) Validate(ctx context.Context, env *operation.Env) (err error) {
 	}
 	if !growable(o.n.FS) {
 		return fmt.Errorf("DAST enlarges ext4, XFS and Btrfs, and %s has %s", o.n.Path, orNone(o.n.FS))
+	}
+	if o.n.FS == "btrfs" {
+		several := false
+		o.v.Walk(func(x *Node, _ []*Node) { several = several || x != o.n && x.FS == "btrfs" && x.UUID == o.n.UUID })
+		if several {
+			return fmt.Errorf("the Btrfs on %s is on several devices; DAST enlarges only those on one", o.n.Path)
+		}
 	}
 	if o.p.Size == "" {
 		return nil

@@ -268,6 +268,50 @@ func TestMountPlan(t *testing.T) {
 	}
 }
 
+// TestLVMUnread: if LVM does not answer, nobody knows what its devices hold.
+func TestLVMUnread(t *testing.T) {
+	env, run := machine(t)
+	run.out["lsblk"] = `{"blockdevices":[{"name":"sdc","kname":"sdc","path":"/dev/sdc","type":"disk","size":4000000000,"fstype":"LVM2_member"}]}`
+	format := FormatParams{Path: "/dev/sdc", FS: "ext4", Whole: true}
+	if _, err := prepare(t, env, FormatID, format); err != nil { // of no group
+		t.Error(err)
+	}
+	delete(run.out, "lvm vgs")
+	if _, err := prepare(t, env, FormatID, format); err == nil || !strings.Contains(err.Error(), "could not be read") {
+		t.Error(err)
+	}
+}
+
+// TestDependents: LVM deletes a pool with its volumes and a volume with its
+// snapshots, so DAST must not.
+func TestDependents(t *testing.T) {
+	env, run := machine(t)
+	run.out["lsblk"] = `{"blockdevices":[]}`
+	run.out["lvm lvs"] = `{"report":[{"lv":[{"lv_name":"pool","vg_name":"vg","lv_layout":"thin,pool"},{"lv_name":"thin","vg_name":"vg","pool_lv":"pool","lv_layout":"thin,sparse"},
+{"lv_name":"plain","vg_name":"vg"},{"lv_name":"snap","vg_name":"vg","origin":"plain"},{"lv_name":"empty","vg_name":"vg","lv_layout":"thin,pool"}]}]}`
+	for n, why := range map[string]string{"pool": "thin depends on pool", "plain": "snap depends on plain", "empty": "is a pool", "snap": "switched off"} {
+		if _, err := prepare(t, env, VolumeID, VolumeParams{Action: Delete, Group: "vg", Name: n}); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v, want %q", n, err, why)
+		}
+	}
+}
+
+// TestNotMine: a volume that this operation did not make stays.
+func TestNotMine(t *testing.T) {
+	env, run := machine(t)
+	o := &volume{p: VolumeParams{Action: Add, Group: "vg", Name: "old"}}
+	if err := o.Rollback(context.Background(), env, ""); err != nil || len(run.ran) > 0 {
+		t.Error(err, run.ran)
+	}
+}
+
+func TestNewOwner(t *testing.T) {
+	o := &mount{p: MountParams{Target: "/srv/stick", Owner: "bob", Options: "noatime,uid=1000,gid=1000,umask=022"}, n: &Node{UUID: "A", FS: "exfat"}, uid: 1001, gid: 1002}
+	if e := o.make(); e.Options != "defaults,nofail,uid=1001,gid=1002,umask=022,noatime" {
+		t.Error(e.Options)
+	}
+}
+
 func TestSizes(t *testing.T) {
 	for s, want := range map[string]uint64{"500M": 500 << 20, "20G": 20 << 30, "1.5T": 3 << 39, "20 GiB": 20 << 30, "20gb": 20 << 30, "all": 0} {
 		if n, err := ParseSize(s); err != nil || n != want {

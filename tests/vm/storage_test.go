@@ -19,29 +19,104 @@ import (
 // extraDisks is how many empty disks a machine gets besides its own.
 const extraDisks = 4
 
-// TestStorage changes the extra disks of disposable machines.
-func TestStorage(t *testing.T) {
+// withDisks starts a machine with extra disks.
+func withDisks(t *testing.T, img image, dir string) *machine {
+	t.Helper()
 	bin, err := filepath.Abs("../../build/dast-linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if img.name == "debian-13" {
+		img.file = "debian-13-generic-amd64.qcow2" // with all filesystems
+	}
+	img.graphics = true // for the monitor, which unplugs disks
+	var more []string
+	for i := range extraDisks {
+		f := fmt.Sprintf("%s/x%d", dir, i)
+		run(t, "qemu-img", "create", "-q", "-f", "qcow2", f, "2G")
+		more = append(more, "-drive", fmt.Sprintf("file=%s,if=none,id=x%d", f, i), "-device", fmt.Sprintf("virtio-blk-pci,drive=x%d,id=disk%d,serial=DAST%d", i, i, i))
+	}
+	m := boot(t, img, more...)
+	m.copy(bin, "/usr/local/bin/dast", "755")
+	m.sh("root", `systemctl mask --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service snapd.service snapd.socket >/dev/null 2>&1 || true
+apt-get -qq -o DPkg::Lock::Timeout=120 update`)
+	return m
+}
+
+// TestStorageSpecial covers what other programs or accidents left behind.
+func TestStorageSpecial(t *testing.T) {
 	for _, img := range images[:2] {
 		t.Run(img.name, func(t *testing.T) {
-			if img.name == "debian-13" {
-				img.file = "debian-13-generic-amd64.qcow2" // with all filesystems
-			}
-			img.graphics = true // for the monitor, which unplugs disks
+			m := withDisks(t, img, t.TempDir())
+			m.installed("lvm2", "thin-provisioning-tools", "mdadm")
+			gaps(m)
+			dependents(m)
+			halfMirror(m)
+		})
+	}
+}
+
+// gaps asks for all of the largest free place, which is not the first one.
+func gaps(m *machine) {
+	d := m.disk(0)
+	for _, kind := range []string{"dos", "gpt"} {
+		m.want(storage.TableID, storage.TableParams{Disk: d, Type: kind}, operation.Done)
+		m.where(storage.PartID, storage.PartParams{Action: storage.Add, Disk: d, Size: "100M"})
+		gap := m.where(storage.PartID, storage.PartParams{Action: storage.Add, Disk: d, Size: "100M"})
+		m.where(storage.PartID, storage.PartParams{Action: storage.Add, Disk: d, Size: "100M"})
+		m.want(storage.PartID, storage.PartParams{Action: storage.Delete, Path: gap}, operation.Done)
+		p := m.where(storage.PartID, storage.PartParams{Action: storage.Add, Disk: d, Size: "all"})
+		if n := m.storage().Find(p); n == nil || n.Size < 1500<<20 {
+			m.t.Errorf("%s: all of the largest free place gave %+v", kind, n)
+		}
+	}
+	m.want(storage.TableID, storage.TableParams{Disk: d, Type: "gpt"}, operation.Done)
+}
+
+// dependents has volumes that LVM would delete together with another one.
+func dependents(m *machine) {
+	d := m.disk(1)
+	m.want(storage.GroupID, storage.GroupParams{Action: storage.Add, Name: "vault", Devices: []string{d}}, operation.Done)
+	m.sh("root", `exec 2>&1
+lvcreate -qqy -L 500M --thinpool pool vault; lvcreate -qqy -V 200M --thin -n thin vault/pool
+lvcreate -qqy -L 100M -n plain vault; mkfs.ext4 -qF /dev/vault/thin; mkfs.ext4 -qF /dev/vault/plain
+lvcreate -qqy -s -L 52M -n snap vault/plain; udevadm settle; lvs vault/thin vault/snap`)
+	del := func(n string) storage.VolumeParams {
+		return storage.VolumeParams{Action: storage.Delete, Group: "vault", Name: n}
+	}
+	m.refused(storage.VolumeID, del("pool"), "thin")
+	m.refused(storage.VolumeID, del("plain"), "snap")
+	m.want(storage.VolumeID, del("snap"), operation.Done)
+	m.sh("root", "lvchange -an vault/plain; udevadm settle")
+	m.refused(storage.VolumeID, del("plain"), "switched off")
+	m.sh("root", "lvchange -ay vault/plain; udevadm settle")
+	for _, n := range []string{"plain", "thin"} {
+		m.want(storage.VolumeID, del(n), operation.Done)
+	}
+	m.refused(storage.VolumeID, del("pool"), "is a pool")
+	m.sh("root", "lvremove -qqy vault/pool 2>&1; udevadm settle")
+	m.want(storage.GroupID, storage.GroupParams{Action: storage.Delete, Name: "vault"}, operation.Done)
+}
+
+// halfMirror deletes a mirror of which one disk was unplugged.
+func halfMirror(m *machine) {
+	one := m.disk(2)
+	m.want(storage.RaidID, storage.RaidParams{Action: storage.Add, Name: "half", Devices: []string{one, m.disk(3)}}, operation.Done)
+	m.insync("[UU]")
+	m.monitor("device_del", map[string]any{"id": "disk3"})
+	time.Sleep(3 * time.Second)
+	m.want(storage.RaidID, storage.RaidParams{Action: storage.Delete, Name: "half"}, operation.Done)
+	if s := m.sh("root", "grep -c ^md /proc/mdstat || true; grep ^ARRAY /etc/mdadm/mdadm.conf || true; wipefs "+one); strings.TrimSpace(s) != "0" {
+		m.t.Errorf("left behind: %s", s)
+	}
+}
+
+// TestStorage changes the extra disks of disposable machines.
+func TestStorage(t *testing.T) {
+	for _, img := range images[:2] {
+		t.Run(img.name, func(t *testing.T) {
 			dir := t.TempDir()
-			var more []string
-			for i := range extraDisks {
-				f := fmt.Sprintf("%s/x%d", dir, i)
-				run(t, "qemu-img", "create", "-q", "-f", "qcow2", f, "2G")
-				more = append(more, "-drive", fmt.Sprintf("file=%s,if=none,id=x%d", f, i), "-device", fmt.Sprintf("virtio-blk-pci,drive=x%d,id=disk%d,serial=DAST%d", i, i, i))
-			}
-			m := boot(t, img, more...)
-			m.copy(bin, "/usr/local/bin/dast", "755")
-			m.sh("root", `systemctl mask --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service snapd.service snapd.socket >/dev/null 2>&1 || true
-apt-get -qq -o DPkg::Lock::Timeout=120 update`)
+			m := withDisks(t, img, dir)
 			if v := m.storage(); !v.Has("mkfs.ntfs") { // Ubuntu has it from the start
 				m.refused(storage.FormatID, storage.FormatParams{Path: m.disk(0), FS: "ntfs", Whole: true}, "install the package ntfs-3g")
 			}
@@ -59,7 +134,9 @@ apt-get -qq -o DPkg::Lock::Timeout=120 update`)
 // installed installs packages that may be there already.
 func (m *machine) installed(names ...string) {
 	m.t.Helper()
-	m.want(packages.ChangeID, packages.ChangeParams{Action: packages.Install, Names: names, Missing: true}, operation.Done)
+	if o := m.do(packages.ChangeID, packages.ChangeParams{Action: packages.Install, Names: names, Missing: true}); o.Status != operation.Done && o.Status != operation.Nothing {
+		m.t.Fatalf("%v: %+v", names, o)
+	}
 }
 
 func (m *machine) storage() (v storage.View) {

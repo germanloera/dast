@@ -107,6 +107,7 @@ Packages are kept in `~/.cache/dast-test`. APT checks them against the signed li
 | volume groups | Volumes over two disks, enlarged while in use, after a restart, and removed |
 | mirrors | A failed disk is replaced. One disk is unplugged, the computer starts with the other, and a new one is filled. The data stays the same. |
 | health | An NVMe disk made by QEMU, and a disk that says nothing |
+| special cases | A new partition takes the largest gap, not the first. Pools, volumes with snapshots and volumes that are switched off are refused. A mirror with an unplugged disk can be deleted. |
 
 "Failed verify" uses the small program in `tests/vm/faultop`, because no real operation fails that step on demand. It uses the same engine but is not part of DAST.
 
@@ -121,7 +122,7 @@ The check for changed files skips places the system writes to by itself, such as
 - **AMD and Intel graphics:** only shown and completed with packages, not seen running.
 - **Printers, Bluetooth, sound and the like:** DAST shows them and their drivers and does not set them up.
 - **Failing disks:** simulated by marking them as failed or unplugging them. The judgement of their health was tried with written examples and the disks of QEMU.
-- **Not offered for storage:** making filesystems or partitions smaller, moving partitions, RAID other than mirrors, ZFS, and setting up encryption.
+- **Not offered for storage:** making filesystems or partitions smaller, moving partitions, RAID other than mirrors, pools and snapshots of LVM, Btrfs on several devices, ZFS, and setting up encryption.
 - **ARM64:** the program is built but has never been run.
 - **Linux Mint, LMDE, MX Linux, Debian testing and unstable:** only with file trees written by hand, not on running systems.
 - **Pop!_OS, elementary OS, Zorin OS, Kali Linux:** not at all.

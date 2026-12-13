@@ -70,6 +70,11 @@ type Volume struct {
 	Path   string `json:"path"`
 	Size   uint64 `json:"size"`
 	Active bool   `json:"active"`
+	// Pool is set if it is no volume to store files on, but holds others.
+	Pool bool `json:"pool,omitempty"`
+	// In is the pool that holds it, Origin the volume it is a snapshot of.
+	In     string `json:"in,omitempty"`
+	Origin string `json:"origin,omitempty"`
 }
 
 // Array is a RAID of the kernel.
@@ -104,6 +109,8 @@ type Member struct {
 type View struct {
 	Disks  []*Node `json:"disks"`
 	Groups []Group `json:"groups,omitempty"`
+	// Hidden is set if LVM is there, but its groups could not be read.
+	Hidden bool    `json:"hidden,omitempty"`
 	Arrays []Array `json:"arrays,omitempty"`
 	Fstab  []Entry `json:"fstab"`
 	// Tools lists the programs of Tools that are installed.
@@ -180,7 +187,7 @@ func Read(ctx context.Context, run execx.Runner, f fsx.FS) (View, error) {
 	})
 	if v.Has("lvm") {
 		if v.Groups, err = s.groups(ctx); err != nil {
-			v.Notes = append(v.Notes, "LVM: "+err.Error())
+			v.Hidden, v.Notes = true, append(v.Notes, "LVM: "+err.Error())
 		}
 	}
 	for _, g := range v.Groups {
@@ -349,6 +356,8 @@ func (v View) Uses(n *Node) (why []string) {
 		}
 		if x.Group != "" {
 			add("%s belongs to the volume group %s", x.Path, x.Group)
+		} else if x.FS == "LVM2_member" && v.Hidden {
+			add("%s belongs to LVM, which could not be read", x.Path)
 		}
 		if x.FS == "zfs_member" {
 			add("%s belongs to ZFS, which DAST does not change", x.Path)
@@ -483,7 +492,7 @@ func (s system) groups(ctx context.Context) ([]Group, error) {
 	if err != nil {
 		return nil, err
 	}
-	lvs, err := s.report(ctx, "lvs", "lv", "lv_name,vg_name,lv_size,lv_path,lv_active")
+	lvs, err := s.report(ctx, "lvs", "lv", "lv_name,vg_name,lv_size,lv_path,lv_active,lv_layout,pool_lv,origin")
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +506,8 @@ func (s system) groups(ctx context.Context) ([]Group, error) {
 		}
 		for _, l := range lvs {
 			if l["vg_name"] == g.Name {
-				g.Volumes = append(g.Volumes, Volume{Name: l["lv_name"], Path: l["lv_path"], Size: num(l["lv_size"]), Active: l["lv_active"] != ""})
+				g.Volumes = append(g.Volumes, Volume{Name: l["lv_name"], Path: l["lv_path"], Size: num(l["lv_size"]), Active: l["lv_active"] != "",
+					Pool: strings.Contains(l["lv_layout"], "pool"), In: l["pool_lv"], Origin: l["origin"]})
 			}
 		}
 		out = append(out, g)

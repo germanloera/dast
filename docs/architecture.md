@@ -158,6 +158,7 @@ Someone who can already run programs as you can replace your copy of DAST, as wi
 
 - **One rule for everything that overwrites:** `View.MayChange` refuses a device if it, its disk or anything built on it is in use: mounted, swap space, named in `/etc/fstab`, part of a volume group, RAID, ZFS or a mounted Btrfs, or opened by encryption. A disk with a part of the running system is refused even where the part itself is free.
 - **Twice checked:** the plan contains a fingerprint of the disk, so a disk that changed after the plan was shown is refused. Right before writing, the disk is opened exclusively, which the kernel refuses if anything holds it.
+- **What cannot be seen is refused:** if LVM does not answer, its devices count as used. A volume that is switched off, or that other volumes or snapshots depend on, is not deleted, because LVM would delete more than the plan shows.
 - **Old marks** are wiped from the partitions before a new table is written, so that an old filesystem or RAID does not come back to life at the same place.
 - **`/etc/fstab`:** entries use the UUID. The new file is checked with `findmnt --verify` before it is written, and then used for a real mount. Faults that were there before are not blamed on the change.
 - **Mirrors:** the new disk is added before the old one is taken out.
