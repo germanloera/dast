@@ -268,6 +268,18 @@ func (a APT) Upgradable(ctx context.Context) ([]Step, error) { return a.Simulate
 // Unused lists packages nothing needs any more.
 func (a APT) Unused(ctx context.Context) ([]Step, error) { return a.Simulate(ctx, "autoremove") }
 
+// WouldRemove lists the packages that a change would remove.
+func (a APT) WouldRemove(ctx context.Context, p ChangeParams) ([]string, error) {
+	steps, err := a.Simulate(ctx, p.args()...)
+	var out []string
+	for _, s := range steps {
+		if s.Action == "remove" || s.Action == "purge" {
+			out = append(out, s.Name)
+		}
+	}
+	return out, err
+}
+
 // downloadSize adds up what has to be fetched.
 func (a APT) downloadSize(ctx context.Context, args ...string) uint64 {
 	s, err := a.out(ctx, "apt-get", append([]string{"--print-uris", "-y", "-o", "Debug::NoLocking=1"}, args...)...)
@@ -282,6 +294,30 @@ func (a APT) downloadSize(ctx context.Context, args ...string) uint64 {
 		}
 	}
 	return n
+}
+
+// InstalledSize adds up the space in KiB that packages take once installed.
+func (a APT) InstalledSize(ctx context.Context, names ...string) (int, error) {
+	if len(names) == 0 {
+		return 0, nil
+	}
+	for _, n := range names {
+		if err := ValidName(n); err != nil {
+			return 0, err
+		}
+	}
+	s, err := a.out(ctx, "apt-cache", append([]string{"show", "--no-all-versions", "--"}, names...)...)
+	if err != nil {
+		return 0, err
+	}
+	sum := 0
+	for _, l := range strings.Split(s, "\n") {
+		if v, ok := strings.CutPrefix(l, "Installed-Size:"); ok {
+			n, _ := strconv.Atoi(strings.TrimSpace(v))
+			sum += n
+		}
+	}
+	return sum, nil
 }
 
 // ListsUpdated returns when the package lists were last refreshed.

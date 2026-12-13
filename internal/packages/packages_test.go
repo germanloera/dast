@@ -272,3 +272,26 @@ func TestRollbackNeverPurges(t *testing.T) {
 		t.Error(c)
 	}
 }
+
+func TestRemoveUnused(t *testing.T) {
+	const opt = "-s -o Debug::NoLocking=1 "
+	env, _ := newEnv(t, map[string]string{"apt-cache policy -- kate": policy("kate", "4", "4"),
+		"apt-get " + opt + `-o APT::NeverAutoRemove::=^libstdc\+\+6$ --auto-remove purge -- kate`: "Purg kate [4]\nPurg libx:i386 [2]\n"})
+	op, p, err := plan(t, env, ChangeID, ChangeParams{Action: Purge, Names: []string{"kate"}, Unused: true, Keep: []string{"libstdc++6"}})
+	if err != nil || len(op.(Transaction).Steps()) != 2 {
+		t.Fatal(p, err)
+	}
+	if strings.Contains(p.Commands[0], "NeverAutoRemove") || !strings.Contains(p.Commands[0], "--auto-remove purge") {
+		t.Error(p.Commands)
+	}
+	if _, _, err := plan(t, env, ChangeID, ChangeParams{Action: Purge, Names: []string{"kate"}, Unused: true, Keep: []string{"$(id)"}}); err == nil {
+		t.Error("a wrong name was accepted")
+	}
+}
+
+func TestInstalledSize(t *testing.T) {
+	env, _ := newEnv(t, map[string]string{"apt-cache show --no-all-versions -- tmux kate": "Package: tmux\nInstalled-Size: 100\n\nPackage: kate\nInstalled-Size: 20\n"})
+	if n, err := (APT{Run: env.Run, FS: env.FS}).InstalledSize(context.Background(), "tmux", "kate"); n != 120 || err != nil {
+		t.Error(n, err)
+	}
+}

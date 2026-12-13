@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -32,6 +33,15 @@ type ChangeParams struct {
 	Action     string   `json:"action"`
 	Names      []string `json:"names,omitempty"`
 	Recommends bool     `json:"recommends,omitempty"`
+	// Missing limits Install to names that are not installed yet. The others
+	// are not upgraded in passing.
+	Missing bool `json:"missing,omitempty"`
+	// Unused makes Remove and Purge also take packages that nothing needs any
+	// more. Keep lists the ones to leave even then.
+	Unused bool `json:"unused,omitempty"`
+	// Recommended counts packages as unused that are only recommended.
+	Recommended bool     `json:"recommended,omitempty"`
+	Keep        []string `json:"keep,omitempty"`
 }
 
 // args returns the apt-get arguments.
@@ -42,11 +52,24 @@ func (p ChangeParams) args() []string {
 	}
 	switch p.Action {
 	case Install:
-		return append([]string{rec, "install", "--"}, p.Names...)
+		if p.Missing {
+			rec += " --no-upgrade"
+		}
+		return append(append(strings.Fields(rec), "install", "--"), p.Names...)
 	case UpgradeOnly:
 		return append([]string{rec, "--only-upgrade", "install", "--"}, p.Names...)
 	case Remove, Purge:
-		return append([]string{p.Action, "--"}, p.Names...)
+		if !p.Unused {
+			return append([]string{p.Action, "--"}, p.Names...)
+		}
+		var a []string
+		if p.Recommended {
+			a = append(a, "-o", "APT::AutoRemove::RecommendsImportant=false", "-o", "APT::AutoRemove::SuggestsImportant=false")
+		}
+		for _, n := range p.Keep {
+			a = append(a, "-o", "APT::NeverAutoRemove::=^"+regexp.QuoteMeta(n)+"$")
+		}
+		return append(append(a, "--auto-remove", p.Action, "--"), p.Names...)
 	case Upgrade:
 		return []string{rec, "--with-new-pkgs", "upgrade"}
 	case FullUpgrade:
@@ -59,6 +82,12 @@ func (p ChangeParams) args() []string {
 	return nil
 }
 
+// shown returns the arguments without the list of packages to keep.
+func (p ChangeParams) shown() []string {
+	p.Keep = nil
+	return p.args()
+}
+
 func (p ChangeParams) named() bool {
 	return slices.Contains([]string{Install, Remove, Purge, UpgradeOnly}, p.Action)
 }
@@ -66,9 +95,10 @@ func (p ChangeParams) named() bool {
 // vital packages keep the machine reachable or able to start. Removing one
 // needs a typed confirmation even though dpkg would allow it.
 var vital = []string{"openssh-server", "sudo", "sudo-rs", "network-manager", "netplan.io", "ifupdown", "systemd-resolved", "isc-dhcp-client",
-	"dhcpcd-base", "systemd", "sysvinit-core", "dbus", "initramfs-tools", "dracut", "apt", "passwd", "login", "cryptsetup", "lvm2", "mdadm"}
+	"dhcpcd-base", "systemd", "sysvinit-core", "dbus", "dbus-daemon", "dbus-broker", "initramfs-tools", "dracut", "apt", "passwd", "login", "cryptsetup", "lvm2", "mdadm"}
 
-func isVital(i Installed) bool {
+// Vital reports whether a package keeps the machine reachable or able to start.
+func Vital(i Installed) bool {
 	n, _, _ := strings.Cut(i.Name, ":")
 	return slices.Contains(vital, n) || i.Priority == "required" || i.Priority == "important" ||
 		strings.HasPrefix(n, "linux-image") || strings.HasPrefix(n, "grub-") || strings.HasPrefix(n, "shim-signed")
@@ -86,12 +116,15 @@ type Transaction interface {
 	operation.Operation
 	operation.UndoVerifier
 	operation.Reporter
+	// Steps returns what will happen to each package. It is set by Plan.
+	Steps() []Step
 }
 
 // NewChange returns the operation for p.
 func NewChange(p ChangeParams) Transaction { return &change{p: p, level: operation.Reversible} }
 
 func (*change) ID() string               { return ChangeID }
+func (c *change) Steps() []Step          { return c.steps }
 func (c *change) Level() operation.Level { return c.level }
 
 func (c *change) Validate(ctx context.Context, env *operation.Env) error {
@@ -103,6 +136,11 @@ func (c *change) Validate(ctx context.Context, env *operation.Env) error {
 	}
 	if !c.p.named() {
 		return nil
+	}
+	for _, n := range c.p.Keep {
+		if err := ValidName(n); err != nil {
+			return err
+		}
 	}
 	a := APT{env.Run, env.FS}
 	pol, err := a.Policies(ctx, c.p.Names...)
@@ -152,7 +190,7 @@ func (c *change) Plan(ctx context.Context, env *operation.Env) (operation.Plan, 
 				return p, fmt.Errorf("this would remove %s, which the system cannot work without", s.Name)
 			}
 			// Cleaning up old kernels is the normal job of autoremove.
-			if isVital(i) && c.p.Action != Autoremove {
+			if Vital(i) && c.p.Action != Autoremove {
 				vitals = append(vitals, s.Name)
 			}
 		}
@@ -191,7 +229,7 @@ func (c *change) Plan(ctx context.Context, env *operation.Env) (operation.Plan, 
 	if n := a.downloadSize(ctx, c.p.args()...); n > 0 {
 		p.Summary += "; download " + ui.Bytes(n)
 	}
-	p.Commands = []string{"apt-get " + strings.Join(c.p.args(), " ")}
+	p.Commands = []string{"apt-get " + strings.Join(c.p.shown(), " ")}
 	if len(kept) > 0 {
 		p.Warnings = append(p.Warnings, "already installed: "+strings.Join(kept, ", "))
 	}
