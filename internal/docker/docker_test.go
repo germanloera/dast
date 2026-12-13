@@ -662,6 +662,38 @@ func TestHushHidesSecrets(t *testing.T) {
 	}
 }
 
+func TestAudit(t *testing.T) {
+	now := time.Now()
+	good := Container{Name: "good", ID: idA, Status: "running", User: "1000", ReadOnly: true, Memory: 1, CPUs: 1, LogDriver: "json-file", LogOptions: map[string]string{"max-size": "10m"},
+		Ports: []Port{{"tcp", 80, "127.0.0.1", 80}}, Env: []string{"PATH", "PASSWORD_FILE"}}
+	img := Image{ID: imgA, Names: []string{"x:1"}, Digests: []string{"x@" + imgA}, Created: now.Unix(), UsedBy: []string{"good"}}
+	v := View{SocketMode: "0660 docker", Engine: &Engine{Version: "29.1"}, Containers: []Container{good}, Images: []Image{img}}
+	if l := Audit(v, now); len(l) != 0 {
+		t.Fatalf("%+v", l)
+	}
+	bad := Container{Name: "bad", ID: idB, Status: "running", Restarts: 9, OOM: true, Health: "unhealthy", LogDriver: "json-file", Ports: []Port{{"tcp", 80, "", 80}}, Env: []string{"DB_PASSWORD"},
+		Points: []Point{{PointPrivileged, "it is privileged"}, {PointUnknown, "odd"}}}
+	img.Created, img.Digests = now.Add(-2*oldImage).Unix(), nil
+	v = View{SocketMode: "0666 docker", Members: []string{"bob"}, TCP: []Listener{{"0.0.0.0:2375", false}, {"0.0.0.0:2376", true}}, Engine: &Engine{Version: "26.1", Debug: true, Insecure: []string{"r.example"}},
+		Containers: []Container{bad}, Images: []Image{img}}
+	l := Audit(v, now)
+	var s string
+	for i, f := range l {
+		s += f.What + "\n"
+		if f.Why == "" || f.How == "" || i > 0 && f.Severity < l[i-1].Severity {
+			t.Errorf("%+v", f)
+		}
+	}
+	for _, w := range []string{":2375", "every user", "bob", "debug", "r.example", "privileged", "odd", "again and again", "lack of memory", "health check", "port 80/tcp", "DB_PASSWORD", "without limit", "as root", "own files", "all memory", "all processors", "no digest", "made on"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("missing %q in\n%s", w, s)
+		}
+	}
+	if strings.Contains(s, "2376") {
+		t.Error("TLS is reported")
+	}
+}
+
 func TestListeners(t *testing.T) {
 	env, _, _ := setup(t)
 	write(t, env.FS, "/run/docker.pid", "7")

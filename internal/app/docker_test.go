@@ -53,7 +53,7 @@ func TestDockerScreens(t *testing.T) {
 		return asking(t, reg, answers{}, fixtures.Tree{}, append([]string{menu("Docker Management")}, lines...)...)
 	}
 
-	expect(t, ask("0"), "Docker 26.1.5 runs", "Containers", "2, 1 of them running", "Remove Docker")
+	expect(t, ask("0"), "Docker 26.1.5 runs", "Containers", "2, 1 of them running", "Security check", "serious", "Remove Docker")
 	expect(t, ask("1", "0", "0"), "old", "ended with code 3", "web", "running")
 	out := ask("1", "2", "1", "", "0", "0", "0")
 	expect(t, out, "Careful: it is privileged", "Changed inside", "2 files", "Ports", "8080/tcp", "everybody who can reach this computer", "8081/tcp", "before version 28", "/data", "the volume data", "DB_PASSWORD")
@@ -63,6 +63,8 @@ func TestDockerScreens(t *testing.T) {
 	expect(t, ask("1", "2", "2", "1", "", "0", "0", "0"), "! boom", "marks the error output")
 	// A container with a volume without a name asks what to do with it.
 	expect(t, ask("1", "1", "4", "2", "no", "0", "0", "0"), "The data of /d is in volumes without a name", `"action":"remove"`, `"volumes":true`)
+	// The audit explains a finding.
+	expect(t, ask("6", "1", "", "0", "0", "0"), "The worst comes first", "Why it matters", "What to do")
 
 	// A new container: bad entries are refused, values asked for on their own.
 	out = ask("1", "3", "1", "shop", "80:x", "8080:80,53:53/udp", "", "data:/data,/srv/web:/web:ro", "TOKEN", "", "", "256", "0.5", "1000", "yes", `sh -c "a  b"`, "", "s3cret", "no", "0", "0")
@@ -78,7 +80,7 @@ func TestDockerScreens(t *testing.T) {
 		}
 	}
 
-	expect(t, ask("7", "10", "3", "yes", "10.200.0.0/16 /24", "9.9.9.9", "no", "0"), "Every change is tried out", `"log_size":10`, `"live_restore":true`, `"10.200.0.0/16"`, `"9.9.9.9"`)
+	expect(t, ask("8", "10", "3", "yes", "10.200.0.0/16 /24", "9.9.9.9", "no", "0"), "Every change is tried out", `"log_size":10`, `"live_restore":true`, `"10.200.0.0/16"`, `"9.9.9.9"`)
 	expect(t, ask("5", "1", "/srv/compose.yaml", "", "0", "0", "0"), "What the files ask for", "front: it gets the socket", "has to be downloaded", "Download the missing images")
 
 	reg[docker.ViewID] = func([]byte) (operation.Operation, error) {

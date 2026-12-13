@@ -54,6 +54,7 @@ func (a *App) docker() {
 			m.add("Compose projects", fmt.Sprint(len(v.Projects)), a.projects)
 		}
 		if v.Known && !v.Podman {
+			m.add("Security check", auditState(v), a.audit)
 			m.add("Start and stop Docker", v.Service.Active+", "+v.Service.Startup, func() { a.dockerService(v) })
 			m.add("Settings", "logs, addresses, DNS, restarts", func() { a.dockerSettings(v) })
 		}
