@@ -128,7 +128,7 @@ func titled(b *tview.Box, title string) {
 
 // Menu implements ui.Frontend.
 func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int, bool) {
-	long := len(items) > 15
+	long := len(items) > 20
 	hint := "Up/Down select   Enter open   Esc " + strings.ToLower(back) + "   Ctrl-C quit"
 	if long {
 		hint = "Up/Down select   Enter open   / filter   Esc " + strings.ToLower(back) + "   Ctrl-C quit"

@@ -2,7 +2,7 @@
 
 DAST is a system administration tool for Debian, Ubuntu and their derivatives, inspired by openSUSE's YaST. It is one static executable that runs in any terminal: locally, over SSH or on a serial console. It needs no runtime, interpreter or extra library.
 
-**This is an early version.** It covers the daily administration of a computer, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
+**This is an early version.** It covers the daily administration of a computer, its network and firewall, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
 
 ## What works today
 
@@ -14,6 +14,9 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | Software Patterns | Install groups of software such as Office, Development, Docker or Virtualization. Make, import and export your own. |
 | Users & Groups | Create, change, lock and delete users and groups; passwords, expiry, administrator rights, sudo rules for single commands |
 | Services | Start, stop, restart, enable and disable services; see dependencies and logs |
+| Network Management | See links, addresses, routes, DNS and which program controls them; test the connection; set automatic or fixed addresses, DNS and routes; make VLANs, bridges and bonds; move from Netplan to NetworkManager |
+| Wi-Fi Management | Find networks, connect, disconnect and forget them, and switch the radio on or off, through NetworkManager |
+| Firewall | See which ports can be reached and by whom; open ports, allow and block addresses, and switch UFW or firewalld on and off |
 | Security & SSH: Root Account | See what root can do, lock or unlock its password, deny root over SSH |
 | Security & SSH: SSH Server | See who can log in; set rules for root, passwords, keys, attempts, timeouts, users and groups |
 | Security & SSH: SSH Keys | Generate, import, export and delete keys; choose which keys open your account |
@@ -52,7 +55,11 @@ Long lists can be filtered: type `/` and part of a name.
 - **If an installation fails,** DAST removes the packages it added, but never their configuration or data.
 - **A lost connection does not stop a change.** DAST finishes it, checks it and writes the result to the log.
 - **Your own account and the last working administrator are protected** from being deleted, locked or stripped of rights.
-- **SSH changes return by themselves** after 5 minutes unless you confirm that you can still log in.
+- **SSH, network and firewall changes return by themselves** after 5 minutes unless you confirm that you can still log in. Network and firewall changes also return if the computer restarts before that.
+- **DAST changes the network only through the program in charge:** NetworkManager, Netplan or ifupdown. Links controlled by hand-written systemd-networkd files are shown, not changed.
+- **Wi-Fi passwords** are stored only where NetworkManager keeps them. DAST does not show them, and they are not in its logs, backups or on a command line.
+- **Before DAST switches a firewall on, it allows SSH.** It refuses rules that would lock out somebody who is logged in over SSH. Rules written by hand are shown, not changed.
+- **Ports published by Docker** can be reached whatever UFW or firewalld say. DAST warns about that.
 - **Passwords for SSH can be switched off only after a login with a key has worked.**
 - **Brute force protection is a service of its own,** `dast-guard`. It starts only when you switch it on, and needs nftables.
 - **Copying needs no `scp` or `sftp` on this computer.** DAST uses SFTP, and the older SCP protocol for servers that have nothing else.
@@ -83,6 +90,9 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/etc/dast/patterns` | Your own software patterns |
 | `/etc/ssh/sshd_config.d/00-dast.conf` | Rules for the SSH server |
 | `/etc/dast/guard.json` | Rules of the brute force protection |
+| `/etc/netplan`, `/etc/NetworkManager/system-connections`, `/etc/network/interfaces` | Network settings, in the files of the program in charge |
+| `/etc/NetworkManager/conf.d/90-dast.conf` | Makes NetworkManager use fixed addresses after a restart, where the system needs it |
+| `/etc/ufw`, `/etc/firewalld` | Firewall rules, made with `ufw` and `firewall-cmd` |
 | `/etc/lightdm/lightdm.conf.d/90-dast.conf`, `/etc/sddm.conf.d/90-dast.conf` | Default desktop |
 | `/etc/accountsservice/user-templates` | Default desktop for GDM |
 | `/var/lib/dast/desktops.json` | Which packages came with which desktop, for a later removal |
@@ -110,6 +120,7 @@ make verify     # check the files against SHA256SUMS
 make check      # formatting, vet, tests, race detector
 make test-vm    # tests that change systems, in disposable VMs
 make test-desktops  # installs and starts every desktop in VMs
+make test-hardware  # network, Wi-Fi and firewall in VMs
 ```
 
 The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`. `make test-desktops` needs 8 GB of free memory, downloads several GB more, and takes about an hour.
@@ -126,7 +137,7 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 6 | Network, Wi-Fi, firewall rules, SSH port, hardware and graphics drivers, storage |
+| 6 | SSH port, hardware and graphics drivers, storage |
 | 7 | Docker |
 | 8 | KVM, QEMU and libvirt |
 | 9 | Cockpit, security audit, wider backups, system logs |

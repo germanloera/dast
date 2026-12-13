@@ -21,6 +21,8 @@
 | `internal/sshkeys` | The user's keys and `authorized_keys` |
 | `internal/remote` | SSH client: identity of servers, login, key deployment, saved servers |
 | `internal/transfer` | Copying files over SFTP or SCP: plan, copy, check, history |
+| `internal/network` | Who controls which link; settings for NetworkManager, Netplan and ifupdown; Wi-Fi; moving to NetworkManager |
+| `internal/firewall` | Rules of UFW and firewalld, who can reach which port, and who made the rules in the kernel |
 | `internal/guard` | Brute force protection: the service and its operations |
 | `internal/authlog` | Successful logins from the journal or log files |
 | `internal/permissions` | The privileged helper and its client |
@@ -50,7 +52,16 @@ Some changes have no way back, such as an upgrade. Their plan says so. If one fa
 
 ### Changes that could lock you out
 
-The plan of such a change has a time limit, 5 minutes for SSH rules. Before the change, the engine starts a separate process that waits. If nobody confirms in time, it restores the backup. While it waits, other changes are refused. If the computer restarts in that time, the new rules stay.
+The plan of such a change has a time limit of 5 minutes. Before the change, the engine starts a separate process that waits. If nobody confirms in time, it restores the backup. While it waits, other changes are refused. 
+
+A restart in that time is different for each kind:
+
+- **SSH rules** stay as they are.
+- **Network and firewall changes** return. The engine writes a systemd unit, `dast-return.service`, that runs before the network and the firewall start, restores the files and removes itself. Operations ask for this with `Restart` in their plan. `AtStart` does what the files alone cannot, such as correcting which services start. Without systemd this is not possible, and the plan says so.
+
+### Secrets
+
+A file that holds a password, such as a Wi-Fi connection, is marked `Secret` in the plan. The engine makes no backup of it, and the operation has to bring the old state back itself. The record of a waiting change is written without the password (`Discreet`).
 
 A change can also be meant for one use, such as the desktop of the next login. It cannot be confirmed. The same process waits until it was used, until the time is over, or until the computer shuts down, and then puts the old state back.
 
@@ -119,6 +130,21 @@ Someone who can already run programs as you can replace your copy of DAST, as wi
 - The server is reloaded, not restarted, so open sessions stay.
 - Keys are handled with the rights of the user, without the helper. Private keys and passphrases are never shown or logged.
 - A server with an unknown key is trusted only after its fingerprint was confirmed. A changed key stops the connection. There is no option to skip this.
+
+## Network
+
+- **One program is in charge of each link.** `Look` asks NetworkManager, networkd, Netplan and ifupdown, and compares with the kernel. A change goes only to that program. If two claim the same link, the overview says so.
+- **Writers** translate the same `Settings` into each format and keep what they do not know. What cannot be kept safely is refused with the reason, for example Netplan files that contain passwords.
+- **Moving from Netplan to NetworkManager** has two steps. The first changes Netplan's renderer, so its files stay the source. The second stores the connections in NetworkManager itself. It is not offered on Ubuntu, where NetworkManager keeps its connections in Netplan.
+- **Addresses from the early start:** on Ubuntu 26.04 the first stage of the start asks for an address by DHCP on every card, and NetworkManager would keep it instead of a fixed one. DAST therefore writes `/etc/NetworkManager/conf.d/90-dast.conf` on such systems.
+- **After a change** DAST waits until all links that worked before work again, not only the changed one, and does the same after an undo.
+- **cloud-init** may write the network settings again. Moving needs the user's consent to switch that part off.
+
+## Firewall
+
+- **Files are read, commands change.** DAST reads the rule files of UFW and firewalld, because their command output is made for people. It changes them only with `ufw` and `firewall-cmd`.
+- **Owners:** programs such as UFW, Docker, libvirt and DAST's own protection all end up in the same kernel tables. `Owners` sorts the rules for incoming connections by who made them. What is left was written by hand. DAST does not switch on a firewall next to such rules.
+- **Before a change** DAST works out whether the addresses that are logged in over SSH still get through, and refuses if not.
 
 ## File transfers
 

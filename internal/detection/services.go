@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/germanloera/dast/internal/execx"
+	"github.com/germanloera/dast/internal/firewall"
 	"github.com/germanloera/dast/internal/packages/sources"
 )
 
@@ -249,19 +250,25 @@ func probeFirewall(ctx context.Context, h *Host) (Firewall, Check) {
 		}
 		f.Backends = append(f.Backends, b)
 	}
-	// Only root can read the rules. Being installed does not mean being in use.
-	rules := func(name, tool string, count func(string) int, args ...string) {
-		if !h.HasTool(tool) {
-			return
-		}
-		b := Backend{Name: name, Status: "unknown"}
-		out, err := h.output(ctx, tool, args...)
+	// Only root can read the rules. UFW, Docker, DAST and others make rules for
+	// the kernel too, so nftables and iptables count as a firewall of their own
+	// only with rules that none of these made.
+	kernel := "nftables"
+	if !h.HasTool("nft") {
+		kernel = "iptables"
+	}
+	if h.HasTool("nft") || h.HasTool("iptables-save") {
+		b := Backend{Name: kernel, Status: "unknown"}
+		o, err := firewall.System{FS: h.FS, Run: h.Run}.Owners(ctx)
 		var ee *execx.ExitError
 		switch {
-		case err == nil && count(out) > 0:
-			b.Status, b.Detail = "active", "rules are loaded"
+		case err == nil && len(o.Foreign) > 0:
+			b.Status, b.Detail = "active", "rules written by hand are loaded"
 		case err == nil:
-			b.Status, b.Detail = "inactive", "no rules are loaded"
+			b.Status, b.Detail = "inactive", "no rules written by hand"
+			if len(o.Names) > 0 {
+				b.Detail += "; used by " + strings.Join(o.Names, ", ")
+			}
 		case errors.As(err, &ee) && strings.Contains(strings.ToLower(ee.Stderr), "permi"):
 			b.Detail = "reading the rules needs root"
 			c.Status = NeedsPrivilege
@@ -270,10 +277,6 @@ func probeFirewall(ctx context.Context, h *Host) (Firewall, Check) {
 		}
 		f.Backends = append(f.Backends, b)
 	}
-	rules("nftables", "nft", func(s string) int { return strings.Count(s, "chain ") }, "list", "ruleset")
-	rules("iptables", "iptables", func(s string) int {
-		return strings.Count("\n"+s, "\n-A ") + strings.Count(s, " DROP\n") + strings.Count(s, " REJECT\n")
-	}, "-S")
 	if len(f.Backends) == 0 {
 		c.Status = Absent
 		c.note("none of ufw, firewalld, nftables or iptables is installed")

@@ -72,12 +72,27 @@ To try DAST by hand without risk, use `dast --dry-run`.
 
 Packages are kept in `~/.cache/dast-test`. APT checks them against the signed lists in each machine.
 
+### Network, Wi-Fi and firewall
+
+`make test-hardware` uses machines with three network cards. Wi-Fi is simulated by the kernel, with two real access point programs.
+
+| Test | Shows that |
+|---|---|
+| links, with Netplan, NetworkManager and ifupdown | Fixed and automatic addresses, routes, VLANs, bridges and bonds arrive in the kernel. Undo brings every file and address back. |
+| time limit, hard restart | A change that cuts the SSH connection returns after 5 minutes, or after a restart without warning |
+| move | From Netplan to NetworkManager and back, with a failure in the middle and a restart before the confirmation |
+| wifi | Scan, wrong password, connection with and without password, radio, stored connections. The password is then searched for on the whole system: logs, journal, temporary files and DAST's records. |
+| ufw, firewalld | Switching on over SSH, opening ports, allowing and blocking addresses, each tried from separate addresses over IPv4 and IPv6. Undo, a failure in the middle and a restart before the confirmation bring the old state back. Other rules stay the same. |
+
 "Failed verify" uses the small program in `tests/vm/faultop`, because no real operation fails that step on demand. It uses the same engine but is not part of DAST.
 
 The check for changed files skips places the system writes to by itself, such as the journal, package caches and the time service.
 
 ## Not tested
 
+- **Real Wi-Fi adapters:** only simulated ones were used. Company logins (802.1X) can be used if NetworkManager has them stored, but that was not tried.
+- **Real switches:** VLANs and bonds were made and looked at in the kernel, not connected to other devices.
+- **Firewall together with a running Docker:** DAST's warning was tried only with a simulated rule set.
 - **ARM64:** the program is built but has never been run.
 - **Linux Mint, LMDE, MX Linux, Debian testing and unstable:** only with file trees written by hand, not on running systems.
 - **Pop!_OS, elementary OS, Zorin OS, Kali Linux:** not at all.

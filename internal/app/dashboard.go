@@ -82,7 +82,7 @@ func alerts(r *detection.Report, u updateInfo, now time.Time) (out []tile) {
 	}
 	switch {
 	case len(active) > 1:
-		add(openSection("firewall"), "several firewalls are active: %s", strings.Join(active, ", "))
+		add((*App).firewall, "several firewalls are active: %s", strings.Join(active, ", "))
 	case len(active) == 0 && len(unknown) > 0:
 		add(openSection("firewall"), "it is not known whether the firewall is active (%s)", strings.Join(unknown, ", "))
 	}
@@ -184,7 +184,7 @@ func facts(r *detection.Report, u updateInfo) []tile {
 		{"Network", state("network", net), openSection("network")},
 		{"Updates", upd, (*App).updates},
 		{"Services", state("services", fmt.Sprintf("%d active, %d failed", r.Services.Count("active"), r.Services.Count("failed"))), (*App).services},
-		{"Firewall", state("firewall", none(fw)), openSection("firewall")},
+		{"Firewall", state("firewall", none(fw)), (*App).firewall},
 		{"SSH protection", state("security", r.Security.BruteForceService), (*App).guard},
 		{"Containers", state("containers", none(ctr)), openSection("containers")},
 		{"Virtualization", state("virtualization", r.Virtualization.CPU+"; libvirt "+r.Virtualization.Libvirt), openSection("virtualization")},

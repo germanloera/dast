@@ -72,6 +72,31 @@ mv /etc/ssh/sshd_config.d/00-dast.conf /root/
 sshd -t && systemctl reload ssh
 ```
 
+## The network does not work after a change
+
+A change to the network returns by itself after 5 minutes if nobody confirms it, and also when the computer restarts before that. So wait, or restart it.
+
+If you confirmed the change, log in at the computer itself, find the backup from before the change in **Backup & Restore** and restore it. Then have the program in charge read its files again, as root:
+
+```sh
+netplan apply                                        # Netplan
+nmcli connection reload && nmcli connection up NAME  # NetworkManager
+ifdown --force eth0; ifup eth0                       # ifupdown
+```
+
+A wireless connection with a password has no backup, because backups hold no passwords. Connect again instead.
+
+## The firewall locks you out
+
+A change to the firewall returns in the same way. If you confirmed it, log in at the computer itself and switch the firewall off as root:
+
+```sh
+ufw disable
+systemctl disable --now firewalld    # if firewalld is used
+```
+
+This does not remove the blocks of the brute force protection. See the next section.
+
 ## An address is blocked
 
 Log in from another address, or at the computer itself. Open **Security & SSH**, **Brute Force Protection**, **Blocked addresses** and choose **Unblock**. Add the address to **Never blocked** so that it does not happen again.

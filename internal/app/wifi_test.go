@@ -14,6 +14,7 @@ import (
 	"github.com/germanloera/dast/internal/backup"
 	"github.com/germanloera/dast/internal/config"
 	"github.com/germanloera/dast/internal/execx"
+	"github.com/germanloera/dast/internal/firewall"
 	"github.com/germanloera/dast/internal/logging"
 	"github.com/germanloera/dast/internal/network"
 	"github.com/germanloera/dast/internal/operation"
@@ -63,7 +64,7 @@ func answering(t *testing.T, run answers, files map[string]string, lines ...stri
 	}
 	env := &operation.Env{FS: host.FS, Run: host.Run, Now: time.Now, Log: logging.Discard(), Watch: func(string) error { return nil },
 		Backups: backup.Store{FS: host.FS, Dir: backup.DefaultDir, Now: time.Now}}
-	reg := network.Registry()
+	reg := operation.Merge(network.Registry(), firewall.Registry())
 	a := &app.App{UI: front, Host: host, Config: config.Default(), Log: logging.Discard(), Root: true, User: "root",
 		Client: &permissions.Client{Suspend: front.Suspend, Local: func(ctx context.Context, r permissions.Request) permissions.Response {
 			e := *env
