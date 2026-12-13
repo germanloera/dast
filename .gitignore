@@ -2,3 +2,4 @@
 /dast
 *.test
 *.out
+/graphify-out
