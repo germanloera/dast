@@ -120,7 +120,7 @@ With a locked root password, recovery mode often offers no shell. Start from oth
 
 ## The connection was lost during a change
 
-DAST finishes the change anyway. Log in again and look at the last entries in **DAST Logs** or `/var/log/dast/dast.log`.
+DAST finishes the change anyway. Log in again and look at the last entries in **Logs & Diagnostics**, **Changes made with DAST**, or `/var/log/dast/dast.log`.
 
 ## The login screen does not appear, or a desktop does not start
 

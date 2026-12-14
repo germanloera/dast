@@ -284,8 +284,10 @@ func (a *App) exportPattern(d patterns.Definition) {
 }
 
 // writeNew creates a file with the rights of the user and never replaces one.
-func writeNew(p string, b []byte) error {
-	h, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+func writeNew(p string, b []byte) error { return writeNewMode(p, b, 0o644) }
+
+func writeNewMode(p string, b []byte, mode os.FileMode) error {
+	h, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if errors.Is(err, os.ErrExist) {
 		return errors.New("the file exists already; choose another name")
 	}

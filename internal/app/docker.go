@@ -1,17 +1,14 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/germanloera/dast/internal/docker"
-	"github.com/germanloera/dast/internal/permissions"
 	"github.com/germanloera/dast/internal/services"
 	"github.com/germanloera/dast/internal/ui"
 	"github.com/germanloera/dast/internal/validation"
@@ -541,7 +538,7 @@ func (a *App) containerLogs(title string, ids []string) {
 	}
 	if n == 2 {
 		p.Lines = 20
-		a.followLogs(p)
+		a.follow(docker.FollowID, p)
 		return
 	}
 	l, ok := query[docker.Log](a, docker.LogsID, p)
@@ -564,22 +561,6 @@ func (a *App) containerLogs(title string, ids []string) {
 	}
 	b.Notes = append(b.Notes, fmt.Sprintf("%d messages. ! marks the error output", len(l.Lines)))
 	a.UI.Show(ui.Document{Title: title, Blocks: []ui.Block{b}})
-}
-
-func (a *App) followLogs(p docker.LogParams) {
-	b, err := json.Marshal(p)
-	if err != nil {
-		a.message("Internal error", err.Error())
-		return
-	}
-	a.UI.Suspend(func() { fmt.Fprintln(os.Stderr, "New messages appear here as they come. Ctrl-C ends this.") })
-	r, err := a.call(permissions.Request{Action: permissions.ActionExecute, Operation: docker.FollowID, Params: b, Follow: true})
-	switch {
-	case err != nil:
-		a.message("Not available", err.Error())
-	case r.Outcome.Error != "":
-		a.message("Not available", r.Outcome.Error)
-	}
 }
 
 // --- a new container

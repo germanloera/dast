@@ -74,7 +74,7 @@ func init() {
 		{"SCP - Secure Copy", (*App).transfers},
 		{"Desktop Environment Manager", (*App).desktops},
 		{"Backup & Restore", (*App).backups},
-		{"DAST Logs", (*App).logs},
+		{"Logs & Diagnostics", (*App).diagnostics},
 		{"Settings", (*App).settings},
 		{"About", (*App).about},
 	}
@@ -442,7 +442,7 @@ func (a *App) listBackups() {
 	}
 }
 
-// --- DAST Logs
+// --- changes made with DAST
 
 func (a *App) logs() {
 	for {
@@ -453,7 +453,7 @@ func (a *App) logs() {
 		n := 0
 		ok := true
 		if len(items) > 1 {
-			if n, ok = a.UI.Menu("DAST Logs", "", items, "Back"); !ok {
+			if n, ok = a.UI.Menu("Changes made with DAST", "", items, "Back"); !ok {
 				return
 			}
 		}

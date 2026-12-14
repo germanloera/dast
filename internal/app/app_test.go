@@ -14,6 +14,7 @@ import (
 	"github.com/germanloera/dast/internal/app"
 	"github.com/germanloera/dast/internal/backup"
 	"github.com/germanloera/dast/internal/config"
+	"github.com/germanloera/dast/internal/journal"
 	"github.com/germanloera/dast/internal/logging"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/operation/builtin"
@@ -27,11 +28,11 @@ import (
 func newApp(t *testing.T, front ui.Frontend, dryRun bool) *app.App {
 	h := fixtures.Host(fixtures.Build(t, fixtures.Base, fixtures.Systemd, fixtures.Distributions["ubuntu-lts"],
 		fixtures.Tree{"/etc/fstab": "v1", "/etc/ssh/sshd_config": "Port 22\n", "/etc/ssh/ssh_host_rsa_key": "SECRET", "/etc/hosts": "evil \x1b]0;x\x07"}), nil)
-	env := &operation.Env{FS: h.FS, Now: time.Now, Log: logging.Discard(), Backups: backup.Store{FS: h.FS, Dir: backup.DefaultDir, Now: time.Now}}
+	env := &operation.Env{FS: h.FS, Run: h.Run, Now: time.Now, Log: logging.Discard(), Backups: backup.Store{FS: h.FS, Dir: backup.DefaultDir, Now: time.Now}}
 	return &app.App{UI: front, Host: h, Config: config.Default(), Log: logging.Discard(), Root: true, DryRun: dryRun,
 		Client: &permissions.Client{Suspend: front.Suspend, Local: func(ctx context.Context, r permissions.Request) permissions.Response {
 			e := *env
-			return permissions.Handle(ctx, &e, builtin.Registry(), r)
+			return permissions.Handle(ctx, &e, operation.Merge(builtin.Registry(), journal.Registry()), r)
 		}}}
 }
 
@@ -102,7 +103,7 @@ func TestBackupThenRestoreInTextMode(t *testing.T) {
 // menuKey is the shortcut in the full-screen interface.
 func menuKey(label string) rune {
 	n, _ := strconv.Atoi(menu(label))
-	return rune("123456789abcdefghij"[n-1])
+	return rune("123456789abcdefghijklmnop"[n-1])
 }
 
 func TestSettingsAndEndOfInput(t *testing.T) {

@@ -29,7 +29,7 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | SCP - Secure Copy | Copy files and directories to and from one or several servers, checked with SHA-256; continue interrupted transfers; see the history |
 | Desktop Environment Manager | Install, choose, start once and remove Budgie, Cinnamon, GNOME, KDE Plasma, LXDE, LXQt, MATE and Xfce, several side by side; switch between GDM, SDDM and LightDM; start the computer with or without graphics; export the selection to another computer |
 | Backup & Restore | Back up files from `/etc`, see what a restore would change, and restore |
-| DAST Logs | Read and filter what DAST recorded |
+| Logs & Diagnostics | Messages of the whole computer in sixteen categories, from the journal of systemd and from log files: filter by time, level and text, follow, errors since the last start, save to a file. Known forms of passwords, tokens and keys are hidden. Also every change made with DAST |
 | Settings | Change DAST's own settings for all users |
 
 ## Use
