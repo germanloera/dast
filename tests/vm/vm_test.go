@@ -51,9 +51,9 @@ func TestMachines(t *testing.T) {
 
 // menu returns the number of a module in the main menu.
 func menu(label string) string {
-	for i, m := range app.Modules {
+	for _, m := range app.Modules {
 		if m.Label == label {
-			return strconv.Itoa(i + 1)
+			return strconv.Itoa(m.Number)
 		}
 	}
 	panic("no module " + label)

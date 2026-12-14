@@ -106,7 +106,7 @@ func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int,
 			if !shown[n] {
 				continue
 			}
-			fmt.Fprintf(f.out, "%3d. %s\n", n+1, i.Row(w, false))
+			fmt.Fprintf(f.out, "%3d. %s\n", ui.NumberAt(items, n), i.Row(w, false))
 		}
 		if filter != "" {
 			fmt.Fprintf(f.out, "Filter %q: %d of %d entries. Enter / alone to show all.\n", ui.Clean(filter), matches, len(items))
@@ -127,8 +127,8 @@ func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int,
 		switch {
 		case err == nil && n == 0:
 			return 0, false
-		case err == nil && n >= 1 && n <= len(items):
-			return n - 1, true
+		case err == nil && ui.ByNumber(items, n) >= 0:
+			return ui.ByNumber(items, n), true
 		case s != "":
 			fmt.Fprintf(f.out, "Please enter a number from 0 to %d.\n", len(items))
 		}

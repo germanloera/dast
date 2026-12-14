@@ -27,6 +27,7 @@ type upkeepStep struct {
 var upkeepSteps = []upkeepStep{
 	{"messages", upkeepLogs}, {"following", upkeepFollow}, {"ssh port", upkeepPort}, {"ssh port after a restart", upkeepPortRestart},
 	{"ssh socket", upkeepSocket}, {"ssh port in the screens", upkeepPortScreens},
+	{"cockpit", upkeepCockpit}, {"cockpit and a firewall", upkeepCockpitWall}, {"cockpit without dast", upkeepCockpitOwn},
 }
 
 func TestMaintenance(t *testing.T) {

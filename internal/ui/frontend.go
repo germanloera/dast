@@ -6,7 +6,44 @@ import (
 )
 
 // Item is a menu entry with a short status.
-type Item struct{ Label, Detail string }
+type Item struct {
+	Label, Detail string
+	// Number is what a person enters in Menu, if it is not the place in the
+	// list. Either all items of a menu have one, or none.
+	Number int
+}
+
+// number is the one of the item at place n.
+func (i Item) number(n int) int {
+	if i.Number > 0 {
+		return i.Number
+	}
+	return n + 1
+}
+
+// Key is the shortcut of the item at place n: 1 to 9, then a to z, or 0.
+func (i Item) Key(n int) rune {
+	switch n = i.number(n); {
+	case n <= 9:
+		return rune('0' + n)
+	case n <= 35:
+		return rune('a' + n - 10)
+	}
+	return 0
+}
+
+// NumberAt is the number of the item at place n, and ByNumber finds it again.
+func NumberAt(items []Item, n int) int { return items[n].number(n) }
+
+// ByNumber returns -1 if no item has the number.
+func ByNumber(items []Item, number int) int {
+	for n, i := range items {
+		if i.number(n) == number {
+			return n
+		}
+	}
+	return -1
+}
 
 // Field is one input of a form. Options makes it a choice.
 type Field struct {

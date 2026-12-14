@@ -156,6 +156,9 @@ func (c *change) Validate(ctx context.Context, env *operation.Env) error {
 	return nil
 }
 
+// OpenCockpit warns about the package cockpit-ws.
+const OpenCockpit = "Cockpit listens for everybody who can reach this computer as soon as it is installed. Install it under Cockpit in the main menu instead: there it is limited first"
+
 func (c *change) Plan(ctx context.Context, env *operation.Env) (operation.Plan, error) {
 	var p operation.Plan
 	a := APT{env.Run, env.FS}
@@ -196,6 +199,9 @@ func (c *change) Plan(ctx context.Context, env *operation.Env) (operation.Plan, 
 		}
 		if s.Security() {
 			ch.Detail += " (security)"
+		}
+		if s.Action == "install" && s.Name == "cockpit-ws" && !env.FS.Exists("/etc/systemd/system/cockpit.socket.d/90-dast.conf") {
+			p.Warnings = append(p.Warnings, OpenCockpit)
 		}
 		p.Changes = append(p.Changes, ch)
 		state = append(state, s.Action, s.Name, s.Old, s.New)

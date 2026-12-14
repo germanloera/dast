@@ -52,9 +52,9 @@ func newText(t *testing.T, dryRun bool, lines ...string) (*app.App, *bytes.Buffe
 
 // menu returns the number of a module in the main menu.
 func menu(title string) string {
-	for i, m := range app.Modules {
+	for _, m := range app.Modules {
 		if m.Label == title {
-			return strconv.Itoa(i + 1)
+			return strconv.Itoa(m.Number)
 		}
 	}
 	panic("no module " + title)
@@ -100,10 +100,43 @@ func TestBackupThenRestoreInTextMode(t *testing.T) {
 	}
 }
 
-// menuKey is the shortcut in the full-screen interface.
-func menuKey(label string) rune {
-	n, _ := strconv.Atoi(menu(label))
-	return rune("123456789abcdefghijklmnop"[n-1])
+// keys are the shortcuts of the main menu. People know them by heart, so this
+// list only ever grows.
+var keys = map[string]rune{"Dashboard": '1', "System Overview": '2', "Software & Packages": '3', "Software Patterns": '4', "Users & Groups": '5',
+	"Services": '6', "Hardware & Drivers": '7', "Storage Management": '8', "Docker Management": '9', "Virtualization": 'a', "Network Management": 'b',
+	"Wi-Fi Management": 'c', "Firewall": 'd', "Security & SSH": 'e', "SCP - Secure Copy": 'f', "Desktop Environment Manager": 'g', "Backup & Restore": 'h',
+	"Logs & Diagnostics": 'i', "Settings": 'j', "About": 'k', "Cockpit": 'l'}
+
+func menuKey(label string) rune { return keys[label] }
+
+func TestKeysOfTheMainMenu(t *testing.T) {
+	if len(app.Modules) != len(keys) {
+		t.Errorf("%d modules, %d keys", len(app.Modules), len(keys))
+	}
+	for n, m := range app.Modules {
+		if k := (ui.Item{Number: m.Number}).Key(n); k != keys[m.Label] {
+			t.Errorf("%s has the key %c", m.Label, k)
+		}
+	}
+	// The numbers of text mode, and the letters on a small screen.
+	a, out := newText(t, false, "20", "", "0")
+	expect(t, script(t, a, out), " 10. Virtualization", " 21. Cockpit", " 11. Network Management", " 20. About", "About DAST")
+	scr := tcell.NewSimulationScreen("UTF-8")
+	scr.Init()
+	scr.SetSize(80, 24)
+	front := tui.New("test", true, scr)
+	done := make(chan error, 1)
+	a = newApp(t, front, false)
+	go func() { done <- front.Run(a.Main) }()
+	wait := watch(t, scr)
+	wait("(a) Virtualization")
+	wait("(l) Cockpit")
+	wait("(b) Network Management")
+	wait("more below")
+	scr.InjectKey(tcell.KeyRune, 'k', tcell.ModNone)
+	wait("About DAST")
+	scr.InjectKey(tcell.KeyCtrlC, 0, tcell.ModNone)
+	<-done
 }
 
 func TestSettingsAndEndOfInput(t *testing.T) {

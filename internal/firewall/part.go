@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/germanloera/dast/internal/operation"
 )
@@ -124,6 +125,19 @@ func Undo(ctx context.Context, env *operation.Env, ref string) error {
 		return err
 	}
 	return undone(ctx, env, true)
+}
+
+// ZoneOf is the zone of firewalld that a link belongs to, or "" if it has none
+// of its own.
+func ZoneOf(ctx context.Context, env *operation.Env, link string) string {
+	if link == "" {
+		return ""
+	}
+	out, err := system(env).out(ctx, "firewall-cmd", "--get-zone-of-interface="+link)
+	if z := strings.TrimSpace(out); err == nil && nameRE.MatchString(z) {
+		return z
+	}
+	return ""
 }
 
 // Like makes the rules for a new TCP port the same as those for another one.

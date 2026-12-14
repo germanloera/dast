@@ -47,8 +47,11 @@ type App struct {
 
 // Module is an entry of the main menu. Only working modules are listed.
 type Module struct {
-	Label string
-	Run   func(*App)
+	// Number stays the same for ever, so that nobody has to learn new keys
+	// when a module is added.
+	Number int
+	Label  string
+	Run    func(*App)
 }
 
 // Modules is the main menu in order. It is filled in by init, because the
@@ -57,26 +60,27 @@ var Modules []Module
 
 func init() {
 	Modules = []Module{
-		{"Dashboard", (*App).dashboard},
-		{"System Overview", (*App).overview},
-		{"Software & Packages", (*App).software},
-		{"Software Patterns", (*App).patterns},
-		{"Users & Groups", (*App).users},
-		{"Services", (*App).services},
-		{"Hardware & Drivers", (*App).hardware},
-		{"Storage Management", (*App).storage},
-		{"Docker Management", (*App).docker},
-		{"Virtualization", (*App).virtualization},
-		{"Network Management", (*App).network},
-		{"Wi-Fi Management", (*App).wifi},
-		{"Firewall", (*App).firewall},
-		{"Security & SSH", (*App).security},
-		{"SCP - Secure Copy", (*App).transfers},
-		{"Desktop Environment Manager", (*App).desktops},
-		{"Backup & Restore", (*App).backups},
-		{"Logs & Diagnostics", (*App).diagnostics},
-		{"Settings", (*App).settings},
-		{"About", (*App).about},
+		{1, "Dashboard", (*App).dashboard},
+		{2, "System Overview", (*App).overview},
+		{3, "Software & Packages", (*App).software},
+		{4, "Software Patterns", (*App).patterns},
+		{5, "Users & Groups", (*App).users},
+		{6, "Services", (*App).services},
+		{7, "Hardware & Drivers", (*App).hardware},
+		{8, "Storage Management", (*App).storage},
+		{9, "Docker Management", (*App).docker},
+		{10, "Virtualization", (*App).virtualization},
+		{21, "Cockpit", (*App).cockpit},
+		{11, "Network Management", (*App).network},
+		{12, "Wi-Fi Management", (*App).wifi},
+		{13, "Firewall", (*App).firewall},
+		{14, "Security & SSH", (*App).security},
+		{15, "SCP - Secure Copy", (*App).transfers},
+		{16, "Desktop Environment Manager", (*App).desktops},
+		{17, "Backup & Restore", (*App).backups},
+		{18, "Logs & Diagnostics", (*App).diagnostics},
+		{19, "Settings", (*App).settings},
+		{20, "About", (*App).about},
 	}
 }
 
@@ -96,7 +100,7 @@ func (a *App) Main() {
 		}
 		items := make([]ui.Item, len(Modules))
 		for i, m := range Modules {
-			items[i].Label = m.Label
+			items[i].Label, items[i].Number = m.Label, m.Number
 		}
 		items[0].Detail = a.report.OS.Name
 		intro := ""

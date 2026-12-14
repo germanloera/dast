@@ -45,8 +45,7 @@ type install struct {
 	p     InstallParams
 	first bool
 	taken string
-	// before is who was in the group libvirt.
-	before []string
+	group Newcomers
 }
 
 // members lists who is in a group.
@@ -59,34 +58,43 @@ func members(env *operation.Env, group string) []string {
 	return nil
 }
 
-// added lists the administrators that a package put into the group libvirt.
-// The one of Ubuntu does so with everybody in the group sudo.
-func (i *install) added(env *operation.Env) []string {
+// Newcomers finds out whom a package put into the group libvirt. The one of
+// Ubuntu does so with everybody in the group sudo.
+type Newcomers struct {
+	before []string // who was in it
+}
+
+// NoteMembers is called before the installation.
+func NoteMembers(env *operation.Env) Newcomers { return Newcomers{members(env, "libvirt")} }
+
+// Names lists the administrators who are new in the group.
+func (n Newcomers) Names(env *operation.Env) []string {
 	admins := members(env, "sudo")
 	return slices.DeleteFunc(slices.Clone(members(env, "libvirt")), func(u string) bool {
-		return slices.Contains(i.before, u) || !slices.Contains(admins, u)
+		return slices.Contains(n.before, u) || !slices.Contains(admins, u)
 	})
 }
 
-func (i *install) Apply(ctx context.Context, env *operation.Env) error {
-	i.before = members(env, "libvirt")
-	if err := i.Transaction.Apply(ctx, env); err != nil {
-		return err
-	}
-	return i.takeOut(ctx, env)
-}
-
-func (i *install) takeOut(ctx context.Context, env *operation.Env) error {
+// TakeOut removes them again.
+func (n Newcomers) TakeOut(ctx context.Context, env *operation.Env) error {
 	var errs []error
-	for _, u := range i.added(env) {
+	for _, u := range n.Names(env) {
 		_, err := env.Run.Run(ctx, execx.Cmd{Name: "gpasswd", Args: []string{"--delete", u, "libvirt"}})
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
 
+func (i *install) Apply(ctx context.Context, env *operation.Env) error {
+	i.group = NoteMembers(env)
+	if err := i.Transaction.Apply(ctx, env); err != nil {
+		return err
+	}
+	return i.group.TakeOut(ctx, env)
+}
+
 func (i *install) Rollback(ctx context.Context, env *operation.Env, ref string) error {
-	return errors.Join(i.Transaction.Rollback(ctx, env, ref), i.takeOut(context.WithoutCancel(ctx), env))
+	return errors.Join(i.Transaction.Rollback(ctx, env, ref), i.group.TakeOut(context.WithoutCancel(ctx), env))
 }
 
 func (*install) ID() string { return InstallID }
@@ -177,7 +185,7 @@ func (i *install) Verify(ctx context.Context, env *operation.Env) error {
 	if _, err := wait(ctx, env); err != nil {
 		return fmt.Errorf("the packages are installed, but %w", err)
 	}
-	if l := i.added(env); len(l) > 0 {
+	if l := i.group.Names(env); len(l) > 0 {
 		return fmt.Errorf("the installation put %s into the group libvirt", strings.Join(l, ", "))
 	}
 	return nil

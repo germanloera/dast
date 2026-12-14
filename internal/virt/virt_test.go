@@ -475,11 +475,11 @@ func TestTakeOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := &operation.Env{Run: group{dir}, FS: fsx.New(dir)}
-	i := &install{before: []string{"old", "bob"}}
-	if l := i.added(env); !slices.Equal(l, []string{"alice", "carol"}) {
+	i := Newcomers{[]string{"old", "bob"}}
+	if l := i.Names(env); !slices.Equal(l, []string{"alice", "carol"}) {
 		t.Errorf("%v", l)
 	}
-	if err := i.takeOut(context.Background(), env); err != nil {
+	if err := i.TakeOut(context.Background(), env); err != nil {
 		t.Error(err)
 	}
 	if l := members(env, "libvirt"); !slices.Equal(l, []string{"old", "bob", "service"}) {

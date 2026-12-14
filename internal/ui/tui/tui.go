@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -128,7 +129,7 @@ func titled(b *tview.Box, title string) {
 
 // Menu implements ui.Frontend.
 func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int, bool) {
-	long := len(items) > 20
+	long := len(items) > 26 // shorter ones have a letter for every entry
 	hint := "Up/Down select   Enter open   Esc " + strings.ToLower(back) + "   Ctrl-C quit"
 	if long {
 		hint = "Up/Down select   Enter open   / filter   Esc " + strings.ToLower(back) + "   Ctrl-C quit"
@@ -142,17 +143,24 @@ func (f *Frontend) Menu(title, intro string, items []ui.Item, back string) (int,
 				if !i.Match(filter) {
 					continue
 				}
-				key := rune(0)
-				if n := l.GetItemCount(); n < 9 {
-					key = rune('1' + n)
-				} else if !long {
-					key = rune('a' + n - 9)
+				key := i.Key(l.GetItemCount())
+				if long && key > '9' {
+					key = 0
 				}
 				l.AddItem(i.Row(w, true), "", key, func() { answer(k) })
 			}
 			l.AddItem(back, "", '0', func() { answer(-1) })
 		}
 		fill("")
+		l.SetDrawFunc(func(s tcell.Screen, x, y, w, h int) (int, int, int, int) {
+			// The list does not show by itself that it goes on.
+			from, _ := l.GetOffset()
+			from = max(min(from, l.GetCurrentItem()), l.GetCurrentItem()-(h-2)+1)
+			if n := l.GetItemCount() - from - (h - 2); n > 0 {
+				tview.Print(s, fmt.Sprintf(" %d more below ", n), x+1, y+h-1, w-4, tview.AlignRight, tcell.ColorDefault)
+			}
+			return x + 2, y + 1, w - 4, h - 2
+		})
 		l.SetDoneFunc(func() { answer(-1) })
 		page := tview.NewFlex().SetDirection(tview.FlexRow)
 		if intro != "" {

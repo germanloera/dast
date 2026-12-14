@@ -7,11 +7,11 @@ var Security []Module
 
 func init() {
 	Security = []Module{
-		{"Root Account", (*App).rootAccount},
-		{"SSH Server", (*App).sshServer},
-		{"SSH Keys", (*App).keys},
-		{"Servers", (*App).servers},
-		{"Brute Force Protection", (*App).guard},
+		{1, "Root Account", (*App).rootAccount},
+		{2, "SSH Server", (*App).sshServer},
+		{3, "SSH Keys", (*App).keys},
+		{4, "Servers", (*App).servers},
+		{5, "Brute Force Protection", (*App).guard},
 	}
 }
 
@@ -19,7 +19,7 @@ func (a *App) security() {
 	for {
 		items := make([]ui.Item, len(Security))
 		for i, m := range Security {
-			items[i].Label = m.Label
+			items[i].Label, items[i].Number = m.Label, m.Number
 		}
 		n, ok := a.UI.Menu("Security & SSH", "", items, "Back")
 		if !ok {

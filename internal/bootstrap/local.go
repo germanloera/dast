@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 
+	"github.com/germanloera/dast/internal/cockpit"
 	"github.com/germanloera/dast/internal/desktop"
 	"github.com/germanloera/dast/internal/docker"
 	"github.com/germanloera/dast/internal/firewall"
@@ -25,7 +26,7 @@ import (
 // Registry holds every operation of DAST.
 func Registry() operation.Registry {
 	r := operation.Merge(builtin.Registry(), packages.Registry(), patterns.Registry(), users.Registry(), services.Registry(), sshd.Registry(), guard.Registry(), desktop.Registry(), network.Registry(), firewall.Registry())
-	r = operation.Merge(r, hardware.Registry(), storage.Registry(), docker.Registry(), virt.Registry(), journal.Registry())
+	r = operation.Merge(r, hardware.Registry(), storage.Registry(), docker.Registry(), virt.Registry(), journal.Registry(), cockpit.Registry())
 	return operation.Merge(r, operation.TrialRegistry(r))
 }
 
