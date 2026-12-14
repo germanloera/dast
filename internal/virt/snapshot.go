@@ -1,6 +1,7 @@
 package virt
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -75,18 +76,23 @@ func (c client) snapshots(ctx context.Context, uuid string) (out []Snapshot, err
 		s.Current = s.Name == strings.TrimSpace(now)
 		out = append(out, s)
 	}
-	slices.SortStableFunc(out, func(a, b Snapshot) int { return int(a.Created - b.Created) })
+	slices.SortFunc(out, func(a, b Snapshot) int {
+		return cmp.Or(cmp.Compare(a.Created, b.Created), strings.Compare(a.Name, b.Name))
+	})
 	return out, nil
 }
 
-// snapshotUsers lists the machines with a snapshot whose definition fits.
-func snapshotUsers(ctx context.Context, c client, l []Machine, f func(Config) bool) (out []string) {
+// snapshotUsers lists the machines with a snapshot whose definition fits, and
+// those that cannot tell.
+func snapshotUsers(ctx context.Context, c client, l []Machine, f func(Config) bool) (out, unknown []string) {
 	for _, m := range l {
 		if m.Snapshots == 0 {
 			continue
 		}
-		s, _ := c.snapshots(ctx, m.UUID)
-		if slices.ContainsFunc(s, func(s Snapshot) bool { return s.def != nil && f(config(s.def)) }) {
+		s, err := c.snapshots(ctx, m.UUID)
+		if err != nil {
+			unknown = append(unknown, m.Name)
+		} else if slices.ContainsFunc(s, func(s Snapshot) bool { return s.def != nil && f(config(s.def)) }) {
 			out = append(out, m.Name)
 		}
 	}

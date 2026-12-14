@@ -61,7 +61,7 @@ func (c client) newDisk(ctx context.Context, t *task, pools map[string]*Pool, p 
 		if i.Backing != "" {
 			return fmt.Errorf("%s needs the file %s. DAST does not use such a disk", p.Path, clean(i.Backing))
 		}
-		if err := c.free(ctx, real, ""); err != nil {
+		if err := c.free(ctx, real, Machine{}); err != nil {
 			return err
 		}
 		if err := reachable(ctx, c.env, real); err != nil {
@@ -178,7 +178,11 @@ func create(ctx context.Context, env *operation.Env, t *task, p CreateParams) er
 	if p.CPU.Count > len(h.CPUs) {
 		t.warn("the machine gets more processors (%d) than this computer has (%d), which makes both slower", p.CPU.Count, len(h.CPUs))
 	}
-	if err := p.Memory.check(h, t); err != nil {
+	taken, err := c.promised(ctx, "")
+	if err != nil {
+		return err
+	}
+	if err := p.Memory.check(h, t, taken); err != nil {
 		return err
 	}
 	t.change(subject, "processors", "%s", p.CPU.words())

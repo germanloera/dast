@@ -135,7 +135,7 @@ type MemoryParams struct {
 	Huge    bool  `json:"huge,omitempty"`
 }
 
-func (p *MemoryParams) check(h Host, t *task) error {
+func (p *MemoryParams) check(h Host, t *task, taken int64) error {
 	if p.Max == 0 {
 		p.Max = p.Size
 	}
@@ -150,7 +150,7 @@ func (p *MemoryParams) check(h Host, t *task) error {
 	}
 	// The balloon takes memory away only after the system in the machine has
 	// started, so all of it can be needed at first.
-	return enough(h, t, p.Max, p.Huge)
+	return enough(h, t, p.Max, taken, p.Huge)
 }
 
 func (p MemoryParams) set(d *node) error {

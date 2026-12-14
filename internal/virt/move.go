@@ -249,7 +249,9 @@ func (c *counting) Write(p []byte) (int, error) {
 
 // Place is another computer that machines can be moved to.
 type Place struct {
-	c *remote.Client
+	c interface {
+		RunFrom(ctx context.Context, script string, stdin io.Reader) (string, error)
+	}
 	// sudo is "" for root, -n if no password is needed, -S if it is.
 	sudo     string
 	password string
@@ -519,6 +521,11 @@ func Board(model string) string {
 	return "" // the old one differs too much
 }
 
+// undefineScript removes a machine if it is there. An answer that does not come
+// is an error.
+const undefineScript = `l=$(virsh -q -c qemu:///system list --all --uuid) || exit 1; case "$l" in *"$a"*) ;; *) exit 0;; esac; ` +
+	`virsh -q -c qemu:///system undefine "$a" --nvram --tpm 2>/dev/null || virsh -q -c qemu:///system undefine "$a" --nvram`
+
 // Carry sends a machine. source writes one part to w and returns its sum,
 // still tells at the end whether the machine here is as it was.
 func (p *Place) Carry(ctx context.Context, x Parcel, r Route, source func(SendParams, io.Writer) (Sent, error), say func(string), still func() error) (err error) {
@@ -530,7 +537,7 @@ func (p *Place) Carry(ctx context.Context, x Parcel, r Route, source func(SendPa
 		return err
 	}
 	var made []string // files there that belong to this run
-	tpm, defined := "", false
+	tpm, tried := "", false
 	defer func() {
 		if err == nil {
 			return
@@ -539,22 +546,31 @@ func (p *Place) Carry(ctx context.Context, x Parcel, r Route, source func(SendPa
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		say("Removing what was sent ...")
-		var errs []error
-		if defined {
-			_, err := p.run(ctx, `virsh -q -c qemu:///system undefine "$a" --nvram --tpm 2>/dev/null || virsh -q -c qemu:///system undefine "$a" --nvram`, nil, x.UUID)
-			errs = append(errs, err)
+		var rest []string
+		var cerr error
+		drop := func(what, script, arg string) bool {
+			_, err := p.run(ctx, script, nil, arg)
+			if err != nil {
+				rest, cerr = append(rest, what), err
+			}
+			return err == nil
 		}
-		for _, f := range made {
-			_, err := p.run(ctx, `rm -f -- "$a"`, nil, f)
-			errs = append(errs, err)
+		// Libvirt may have taken the machine although no answer came. Its UUID
+		// was not there before, so it is the one from here. Its files stay if it
+		// does.
+		if tried && !drop("the machine "+r.Name, undefineScript, x.UUID) {
+			rest = append(append(rest, made...), tpm)
+		} else {
+			for _, f := range made {
+				drop(f, `rm -f -- "$a"`, f)
+			}
+			if tpm != "" {
+				drop(tpm, `rm -rf -- "$a"`, tpm)
+			}
 		}
-		if tpm != "" {
-			_, err := p.run(ctx, `rm -rf -- "$a"`, nil, tpm)
-			errs = append(errs, err)
-			made = append(made, tpm)
-		}
-		if cerr := errors.Join(errs...); cerr != nil {
-			err = fmt.Errorf("%w. These are left on the other computer: %s (%v)", err, strings.Join(made, ", "), cerr)
+		if cerr != nil {
+			rest = slices.DeleteFunc(rest, func(s string) bool { return s == "" })
+			err = fmt.Errorf("%w. The other computer could not be cleaned up (%v). Look there for these and delete them, the machine first (virsh undefine): %s", err, cerr, strings.Join(rest, ", "))
 		}
 	}()
 	put := func(to string, s SendParams) error {
@@ -659,10 +675,10 @@ func (p *Place) Carry(ctx context.Context, x Parcel, r Route, source func(SendPa
 		return err
 	}
 	say("Making the machine there ...")
+	tried = true
 	if _, err := p.run(ctx, `virsh -q -c qemu:///system define /dev/stdin`, strings.NewReader(def.String())); err != nil {
 		return err
 	}
-	defined = true
 	out, err := p.run(ctx, `virsh -q -c qemu:///system pool-refresh "$b" >/dev/null; virsh -q -c qemu:///system dumpxml --inactive "$a"`, nil, x.UUID, r.Pool.Name)
 	if err != nil {
 		return err

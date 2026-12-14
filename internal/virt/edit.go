@@ -101,7 +101,11 @@ func edit(ctx context.Context, env *operation.Env, t *task, p EditParams) error 
 		}
 	}
 	if p.Memory != nil {
-		if err := p.Memory.check(h, t); err != nil {
+		taken, err := c.promised(ctx, m.UUID)
+		if err != nil {
+			return err
+		}
+		if err := p.Memory.check(h, t, taken); err != nil {
 			return err
 		}
 		if err := p.Memory.set(def); err != nil {
@@ -421,7 +425,7 @@ func changeDisk(ctx context.Context, env *operation.Env, t *task, p DiskChange) 
 		case p.Disk.Path != "" || p.Disk.From != "" || p.Disk.Size != 0:
 			return errors.New("only the new pool, name and format can be chosen")
 		}
-		if err := c.free(ctx, d.Path, m.UUID); err != nil {
+		if err := c.free(ctx, d.Path, m); err != nil {
 			return err
 		}
 		l, err := c.chain(ctx, d.Path, d.Format)
@@ -639,7 +643,7 @@ func (c client) growDisk(ctx context.Context, t *task, m Machine, d Disk, bytes 
 	if err := validSize(bytes); err != nil {
 		return err
 	}
-	if err := c.free(ctx, d.Path, m.UUID); err != nil {
+	if err := c.free(ctx, d.Path, m); err != nil {
 		return err
 	}
 	l, err := c.chain(ctx, d.Path, d.Format)

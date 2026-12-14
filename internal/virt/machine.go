@@ -314,7 +314,11 @@ func (c client) startable(ctx context.Context, env *operation.Env, t *task, m Ma
 	if x.Type == "kvm" && !h.KVM {
 		return errors.New(h.Trouble())
 	}
-	if err := enough(h, t, x.Memory, x.Huge); err != nil {
+	taken, err := c.promised(ctx, m.UUID)
+	if err != nil {
+		return err
+	}
+	if err := enough(h, t, x.Memory, taken, x.Huge); err != nil {
 		return err
 	}
 	for _, d := range x.Disks {
@@ -374,8 +378,20 @@ func (c client) startable(ctx context.Context, env *operation.Env, t *task, m Ma
 	return nil
 }
 
-// enough compares the memory of a machine with what is there.
-func enough(h Host, t *task, memory int64, huge bool) error {
+// promised is the memory of the machines that run, except one.
+func (c client) promised(ctx context.Context, uuid string) (n int64, err error) {
+	l, err := c.machines(ctx)
+	for _, m := range l {
+		if m.UUID != uuid && m.Now != nil {
+			n += m.Now.Memory
+		}
+	}
+	return n, err
+}
+
+// enough compares the memory of a machine with what is there. What is free at
+// the moment is not looked at: it moves while somebody reads the plan.
+func enough(h Host, t *task, memory, taken int64, huge bool) error {
 	if huge {
 		free := int64(0)
 		for _, p := range h.Hugepages {
@@ -389,8 +405,8 @@ func enough(h Host, t *task, memory int64, huge bool) error {
 	switch {
 	case h.Memory > 0 && memory > h.Memory:
 		return fmt.Errorf("the machine wants %s of memory, but this computer has only %s", ui.Bytes(uint64(memory)), ui.Bytes(uint64(h.Memory)))
-	case h.Available > 0 && memory > h.Available:
-		t.warn("the machine wants %s of memory, which is more than is free at the moment. This computer can become very slow, or end programs", ui.Bytes(uint64(memory)))
+	case h.Memory > 0 && memory+taken > h.Memory/10*9:
+		t.warn("the machine wants %s of memory, and the machines that run have %s. This computer has only %s, so it can become very slow, or end programs", ui.Bytes(uint64(memory)), ui.Bytes(uint64(taken)), ui.Bytes(uint64(h.Memory)))
 	}
 	return nil
 }
@@ -573,7 +589,8 @@ type DeleteParams struct {
 	Disks []string `json:"disks,omitempty"` // paths
 }
 
-func (c client) remains(ctx context.Context, m Machine) (out []string) {
+// remains names what else is lost with a machine.
+func (c client) remains(ctx context.Context, m Machine) (out []string, err error) {
 	if m.Saved {
 		out = append(out, "its saved memory")
 	}
@@ -583,10 +600,15 @@ func (c client) remains(ctx context.Context, m Machine) (out []string) {
 	if c.env.FS.Exists(path.Join(tpmDir, m.UUID)) {
 		out = append(out, "everything in its TPM. Disks whose encryption uses the TPM can then only be opened with their recovery key")
 	}
-	if s, err := c.out(ctx, "checkpoint-list", "--domain", m.UUID, "--name"); err == nil && len(lines(s)) > 0 {
+	s, err := c.out(ctx, "checkpoint-list", "--domain", m.UUID, "--name")
+	switch {
+	case err != nil && strings.Contains(err.Error(), "unknown command"): // libvirt before 5.6
+	case err != nil:
+		return nil, fmt.Errorf("DAST cannot tell whether backup programs have checkpoints in the machine: %w", err)
+	case len(lines(s)) > 0:
 		out = append(out, plural(len(lines(s)), "checkpoint", "checkpoints")+" of backup programs")
 	}
-	return
+	return out, nil
 }
 
 func destroy(ctx context.Context, env *operation.Env, t *task, p DeleteParams) error {
@@ -604,7 +626,11 @@ func destroy(ctx context.Context, env *operation.Env, t *task, p DeleteParams) e
 	subject := "machine " + m.Name
 	t.plan.Summary = "Delete the machine " + m.Name
 	t.change(subject, "delete", "its settings")
-	for _, s := range c.remains(ctx, m) {
+	lost, err := c.remains(ctx, m)
+	if err != nil {
+		return err
+	}
+	for _, s := range lost {
 		t.change(subject, "delete", "%s", s)
 	}
 	snaps, err := c.snapshots(ctx, m.UUID)
@@ -624,6 +650,11 @@ func destroy(ctx context.Context, env *operation.Env, t *task, p DeleteParams) e
 	var files []string
 	for _, d := range m.Next.Disks {
 		if d.Seed {
+			// The rest of the machine can go without it.
+			if err := c.free(ctx, d.Path, m); err != nil {
+				t.change(d.Path, "stays", "the data for its first start, with the password in scrambled form if there was one: %v", err)
+				continue
+			}
 			files = append(files, d.Path)
 			t.change(d.Path, "delete", "the data for its first start, with the password in scrambled form if there was one")
 		}
@@ -636,7 +667,7 @@ func destroy(ctx context.Context, env *operation.Env, t *task, p DeleteParams) e
 		if outside != "" {
 			return fmt.Errorf("another program made the snapshot %s, which is kept in other files that need the disks. DAST does not delete them. Delete only the machine", outside)
 		}
-		if err := c.free(ctx, d, m.UUID); err != nil {
+		if err := c.free(ctx, d, m); err != nil {
 			return err
 		}
 		x := m.Next.Disks[i]
@@ -743,7 +774,7 @@ func dropSeed(ctx context.Context, env *operation.Env, t *task, p IDParams) erro
 		return nil
 	}
 	d := m.Next.Disks[i]
-	if err := c.free(ctx, d.Path, m.UUID); err != nil {
+	if err := c.free(ctx, d.Path, m); err != nil {
 		return err
 	}
 	t.before(c, m)

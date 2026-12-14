@@ -137,7 +137,7 @@ func virtCloud(m *machine) {
 	m.acts("cloud", virt.Shutdown, operation.Done)
 	m.acts("cloud", virt.Start, operation.Done)
 	m.sh("root", "for i in $(seq 60); do "+ssh+"true && exit 0; sleep 3; done; exit 1")
-	// The guest agent is not in the image, so the console is asked.
+	m.frozen(id, ssh)
 	m.acts("cloud", virt.PowerOff, operation.Done)
 	m.wipe("cloud")
 }
@@ -621,6 +621,14 @@ func virtDeletion(m *machine) {
 	m.sh("root", "rm -rf /home/alice/.config/libvirt /home/alice/over.qcow2")
 	m.refused(virt.DeleteID, virt.DeleteParams{UUID: id, Disks: []string{"/srv/tiny.iso"}}, "not a disk of this machine")
 
+	// Another program has the disk and the data for the first start open.
+	m.sh("root", "systemd-run -q --unit hold tail -f "+dir+"del.qcow2 "+dir+"del-seed.iso; sleep 1")
+	m.refused(virt.DeleteID, virt.DeleteParams{UUID: id, Disks: both}, "open in tail")
+	if s, _ := m.planText(virt.DeleteID, virt.DeleteParams{UUID: id}); !strings.Contains(s, "del-seed.iso is open in tail") {
+		m.t.Errorf("the open seed is not named:\n%s", s)
+	}
+	m.sh("root", "systemctl stop hold")
+
 	// Without the disks first, then all of it
 	s, pl := m.planText(virt.DeleteID, virt.DeleteParams{UUID: id})
 	m.contains(s, "del.qcow2", "stays", "del-seed.iso", "del_VARS.qcow2", "TPM")
@@ -636,4 +644,29 @@ func virtDeletion(m *machine) {
 	m.make(p)
 	m.want(virt.DeleteID, virt.DeleteParams{UUID: m.dom("del").UUID, Disks: both}, operation.Done)
 	m.gives("ls "+dir, "")
+}
+
+// frozen backs up a machine with a guest agent. Whatever happens, its
+// filesystems have to go on afterwards.
+func (m *machine) frozen(id, ssh string) {
+	m.t.Helper()
+	m.sh("root", ssh+"\"echo Wolken-5512-abc | sudo -S -p '' sh -c 'apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq -y install qemu-guest-agent && systemctl start qemu-guest-agent'\" >/dev/null 2>&1")
+	state := "virsh -c qemu:///system qemu-agent-command cloud '{\"execute\":\"guest-fsfreeze-status\"}' | grep -o 'thawed\\|frozen'"
+	write := "timeout 20 " + ssh + "'echo goes-on > file && sync && cat file'"
+	m.gives("for i in $(seq 20); do "+state+" && exit 0; sleep 1; done", "thawed")
+	var s virt.Saved
+	m.asks(virt.BackupID, virt.BackupParams{UUID: id}, &s)
+	if !s.Live || !s.Frozen {
+		m.t.Errorf("the agent was not used: %+v", s)
+	}
+	m.gives(state+"; "+write, "thawed\ngoes-on")
+	// The freeze works, but its answer is lost; then the first thaw fails.
+	for what, before := range map[string]string{"*domfsfreeze*": `/usr/bin/virsh.real "$@" >/dev/null; `, "*domfsthaw*": "[ -e /run/once ] && exec /usr/bin/virsh.real \"$@\"; touch /run/once; "} {
+		m.sh("root", "rm -f /run/once")
+		mend := m.breaks(what, before)
+		m.want(virt.BackupID, virt.BackupParams{UUID: id}, operation.Done)
+		mend()
+		m.gives(state+"; "+write, "thawed\ngoes-on")
+	}
+	m.sh("root", "rm -rf "+virt.BackupDir)
 }

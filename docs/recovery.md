@@ -255,9 +255,13 @@ virsh -c qemu:///system start web
 
 If the disk had the format `raw` before, also change `type='raw'` to `type='qcow2'` in its `<driver>` line. The files of a TPM belong into `/var/lib/libvirt/swtpm/UUID/tpm2/`, named as in `backup.json`. The directory with the UUID needs the mode 711. A TPM that was written on a newer system cannot be read on an older one; the machine then starts only after its TPM is taken away.
 
+## A machine stands still after a backup
+
+With the guest agent, DAST stops the filesystems in the machine for a moment and then lets them go on, several times if needed. If its message says that this failed, run `virsh -c qemu:///system domfsthaw NAME`. If that does not help either, restart the machine.
+
 ## Moving a machine was interrupted
 
-DAST removes what it has sent, if it still reaches the other computer. If not, its message names the files that are left there. Delete them, and look with `virsh -c qemu:///system list --all` whether the machine is defined. The machine here is unchanged.
+DAST removes what it has sent, if it still reaches the other computer. If not, its message names what may be left there. Look with `virsh -c qemu:///system list --all` whether the machine is defined, remove it with `virsh -c qemu:///system undefine NAME --nvram`, and then delete the files. The machine here is unchanged.
 
 ## The keyboard or the screen is strange after a console
 

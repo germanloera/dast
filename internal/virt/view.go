@@ -1,6 +1,7 @@
 package virt
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -323,7 +324,9 @@ func (c client) machines(ctx context.Context) (out []Machine, err error) {
 		}
 		out = append(out, m)
 	}
-	slices.SortFunc(out, func(a, b Machine) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(out, func(a, b Machine) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.Name, b.Name))
+	})
 	return out, nil
 }
 

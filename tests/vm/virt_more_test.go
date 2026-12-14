@@ -489,7 +489,8 @@ func virtMove(p pair, older bool) {
 	x.answer("Instead of odd (", "default")
 	x.agree("never start both", "the network odd becomes default", "the password of the screen is not sent", "tiny.iso stays here")
 	x.expect("Sending the disk vda")
-	mend := b.breaks(`*" define "*`, `echo no such luck >&2; `)
+	// Libvirt there takes the machine, but the answer is lost.
+	mend := b.breaks(`*" define "*`, `/usr/bin/virsh.real "$@"; echo no such luck >&2; `)
 	x.page("Not moved")
 	x.page("The machine here is unchanged.")
 	x.stop()

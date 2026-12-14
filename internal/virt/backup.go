@@ -1,6 +1,7 @@
 package virt
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -364,21 +365,20 @@ func (c client) push(ctx context.Context, m Machine, disks []Disk, dir string) (
 		l.with(x)
 	}
 	job := elem("domainbackup", "mode", "push").with(l)
-	if m.Now.Agent && m.State == Running {
+	tried := m.Now.Agent && m.State == Running
+	if tried {
 		_, ferr := c.run(ctx, call{args: []string{"domfsfreeze", "--domain", m.UUID}, limit: 30 * time.Second})
 		frozen = ferr == nil
-	}
-	thaw := func() error {
-		if !frozen {
-			return nil
-		}
-		_, err := c.run(ctx, call{args: []string{"domfsthaw", "--domain", m.UUID}, limit: 30 * time.Second})
-		return err
+		// Without an agent nothing can be frozen. Any other failure may have
+		// come after a part of the filesystems, or before a late answer.
+		tried = ferr == nil || !strings.Contains(ferr.Error(), "agent is not connected")
 	}
 	err = c.feed(ctx, job.String(), "backup-begin", "--domain", m.UUID, "--backupxml", input)
 	// The moment is fixed when the job has begun, so the machine can go on.
-	if terr := thaw(); terr != nil {
-		err = errors.Join(err, fmt.Errorf("the system in the machine may still wait for its disks: %w", terr))
+	if tried {
+		if terr := c.thaw(ctx, m.UUID); terr != nil {
+			err = errors.Join(err, fmt.Errorf("the system in the machine may still wait for its disks. Try \"virsh -c %s domfsthaw %s\", or restart the machine: %w", system, m.Name, terr))
+		}
 	}
 	if err != nil {
 		return frozen, err
@@ -407,6 +407,21 @@ func (c client) push(ctx context.Context, m Machine, disks []Disk, dir string) (
 		return frozen, fmt.Errorf("QEMU could not finish the copy (%s): %s", orElse(clean(k), "no result"), orElse(clean(field(s, "Error message")), "often the disk is full"))
 	}
 	return frozen, nil
+}
+
+// thaw lets the filesystems of a machine go on, also if nobody waits for the
+// backup any more. It does no harm if they were not frozen.
+func (c client) thaw(ctx context.Context, uuid string) (err error) {
+	ctx = context.WithoutCancel(ctx)
+	for i := range 5 {
+		if i > 0 {
+			time.Sleep(time.Duration(i) * pause)
+		}
+		if _, err = c.run(ctx, call{args: []string{"domfsthaw", "--domain", uuid}, limit: 30 * time.Second}); err == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 // field finds "Name:   value" in output for people.
@@ -515,7 +530,7 @@ func listBackups(_ context.Context, env *operation.Env, p BackupsParams) (any, e
 		s.Name = clean(s.Name)
 		out = append(out, s)
 	}
-	slices.SortStableFunc(out, func(a, b Saved) int { return b.Time.Compare(a.Time) })
+	slices.SortFunc(out, func(a, b Saved) int { return cmp.Or(b.Time.Compare(a.Time), strings.Compare(a.Dir, b.Dir)) })
 	return out, nil
 }
 

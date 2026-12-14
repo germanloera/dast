@@ -1,6 +1,7 @@
 package virt
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -262,6 +263,10 @@ func end(p netip.Prefix) netip.Addr {
 
 // busy finds what already uses a range, except the network itself.
 func busy(used []docker.Range, p netip.Prefix, self string) error {
+	// Docker lists its networks in any order, and the text can become part of a plan.
+	used = slices.SortedFunc(slices.Values(used), func(a, b docker.Range) int {
+		return cmp.Or(strings.Compare(a.What, b.What), strings.Compare(a.Prefix.String(), b.Prefix.String()))
+	})
 	for _, u := range used {
 		if u.Prefix.Overlaps(p) && (self == "" || u.What != "the libvirt network "+self) {
 			return fmt.Errorf("the addresses %s are already used by %s (%s)", p, u.What, u.Prefix)
@@ -468,10 +473,14 @@ func changeNetwork(ctx context.Context, env *operation.Env, t *task, p NetworkPa
 		if l := n.users(ms, false); len(l) > 0 {
 			return fmt.Errorf("these machines use the network: %s. Give them another one first", strings.Join(l, ", "))
 		}
-		if l := snapshotUsers(ctx, c, ms, func(x Config) bool {
+		l, unknown := snapshotUsers(ctx, c, ms, func(x Config) bool {
 			return slices.ContainsFunc(x.NICs, func(i NIC) bool { return i.Type == "network" && i.Source == n.Name })
-		}); len(l) > 0 {
+		})
+		if len(l) > 0 {
 			t.warn("snapshots of these machines need the network and cannot be returned to without it: %s", strings.Join(l, ", "))
+		}
+		if len(unknown) > 0 {
+			t.warn("DAST cannot tell whether snapshots of these machines need the network: %s", strings.Join(unknown, ", "))
 		}
 		t.plan.Summary = "Remove the network " + n.Name
 		t.change(subject, "remove", "%s", n.words())

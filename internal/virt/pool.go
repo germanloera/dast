@@ -180,6 +180,7 @@ func (c client) volumes(ctx context.Context, p Pool) (out []Volume, err error) {
 		}
 		out = append(out, v)
 	}
+	slices.SortFunc(out, func(a, b Volume) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 
@@ -527,9 +528,9 @@ func (p Pool) room(t *task, what string, now, later int64) error {
 	if now > p.Available {
 		return fmt.Errorf("%s needs %s, but only %s are free in the pool %s", what, ui.Bytes(uint64(now)), ui.Bytes(uint64(max(0, p.Available))), p.Name)
 	}
-	if later > p.Available {
-		// Without the exact amount, which moves while somebody reads the plan.
-		t.warn("%s can grow to %s, which is more than is free in the pool %s. When the pool is full, the machine stops", what, ui.Bytes(uint64(later)), p.Name)
+	if later > now {
+		// What is free moves while somebody reads the plan, so it decides nothing here.
+		t.warn("%s can grow to %s. When the pool %s is full before that, the machine stops", what, ui.Bytes(uint64(later)), p.Name)
 	}
 	return nil
 }
@@ -896,7 +897,7 @@ func makePool(ctx context.Context, env *operation.Env, t *task, c client, l []Po
 			return fmt.Errorf("there is no volume group %q. Make one under Storage Management", cut(clean(p.Source), 60))
 		}
 		n.with(elem("source").with(elem("name").put(g.Name), elem("format", "type", "lvm2")), elem("target").with(elem("path").put("/dev/"+g.Name)))
-		t.change("storage pool "+p.Name, "create", "each disk becomes a volume in %s, %s are free", g.Name, ui.Bytes(g.Free))
+		t.change("storage pool "+p.Name, "create", "each disk becomes a volume in %s", g.Name)
 		t.state(g.Name)
 		for _, x := range l {
 			if x.Type == LVMPool && x.Source == g.Name {
@@ -1131,7 +1132,7 @@ func changeVolume(ctx context.Context, env *operation.Env, t *task, p VolumePara
 			return errors.New("this disk does not exist any more")
 		}
 		v := l[i]
-		if err := c.free(ctx, v.Path, ""); err != nil {
+		if err := c.free(ctx, v.Path, Machine{}); err != nil {
 			return err
 		}
 		t.state(c.seen(v.Path))
@@ -1178,10 +1179,11 @@ func (c client) holds(ctx context.Context, p, format string, bytes int64) error 
 	return nil
 }
 
-// free refuses a disk that anything else needs.
-func (c client) free(ctx context.Context, p, except string) error {
+// free refuses a disk that anything else needs. One machine may have it; only
+// if that one runs, its QEMU and not some other program has the disk open.
+func (c client) free(ctx context.Context, p string, except Machine) error {
 	u, err := c.uses(ctx)
-	if l := u.of(c.env.FS, p, except); len(l) > 0 {
+	if l := u.of(c.env.FS, p, except.UUID); len(l) > 0 {
 		return fmt.Errorf("%s is used by %s", p, strings.Join(l, ", "))
 	}
 	if err != nil {
@@ -1190,7 +1192,7 @@ func (c client) free(ctx context.Context, p, except string) error {
 	if err := c.foundation(ctx, p); err != nil {
 		return err
 	}
-	if l := openBy(c.env.FS, p); len(l) > 0 && except == "" {
+	if l := openBy(c.env.FS, p); len(l) > 0 && !except.Active() {
 		return fmt.Errorf("%s is open in %s", p, strings.Join(l, ", "))
 	}
 	if st, err := c.env.FS.Stat(p); err == nil && st.Mode()&fs.ModeDevice != 0 {

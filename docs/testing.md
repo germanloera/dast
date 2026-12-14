@@ -18,7 +18,7 @@
 - file transfers with SFTP and SCP in both directions: connections that break at many points, cancelling, full disks, planted links, targets that appear meanwhile, and servers that send false names, sizes or content
 - brute force protection: forged log lines, crafted user names, exceptions, growing block times, lost firewall rules and restarts
 - Docker: a small Engine inside the test answers over a socket; hidden ways to system directories, values of variables in plans and errors, damaged settings, ranges in use, Compose files that ask for too much
-- virtual machines: definitions with unknown parts, the disk for cloud-init, password scrambling against a published example, ranges of addresses, what stands against a move, downloads from a server inside the test, and harmful output on the console, cut at every place
+- virtual machines: definitions with unknown parts, the disk for cloud-init, password scrambling against a published example, ranges of addresses, what stands against a move, downloads from a server inside the test, harmful output on the console, cut at every place, and plans that are made twice while lists change their order and free memory moves
 - desktops on a simulated computer with packages that depend on each other: installation, failure, defaults in all three login managers, a choice for one login, shutdown in between, removal down to the exact list of packages, profiles
 - the screens in both interfaces, from menu to finished change
 
@@ -151,12 +151,13 @@ The check for changed files skips places the system writes to by itself, such as
 | firmware | From BIOS to UEFI, Secure Boot and back, with and without TPM |
 | screens and passwords | A screen cannot be reached from another address until it is opened. The password is searched for on the whole system |
 | snapshots | With and without memory; a file inside shows that the old state is back |
-| deletion | Disks that others need stay, also if they are linked or based on |
+| deletion | Disks that others need stay, also if they are linked, based on, or open in another program |
+| creation: cloud image | With the guest agent, a backup freezes the filesystems. They go on afterwards, also if the answer of the freeze is lost or the first try to end it fails |
 | copies, backups | Copies have their own identity; a backup of a running machine is restored; a changed byte is found |
 | download | Wrong checksums, unencrypted detours and images that point to other files leave nothing behind |
 | person | Wizard, console and deletion through both interfaces, with a password for sudo. Harmful output does not reach the terminal |
 | with Docker | Containers and machines reach the outside side by side, also after a restart; neither takes the addresses of the other |
-| move | From Debian to Ubuntu and back, through the screens: a missing network, a fault at the very end, content, UEFI settings and TPM. A TPM that the older system cannot read is refused before anything is sent. |
+| move | From Debian to Ubuntu and back, through the screens: a missing network, a fault at the very end, content, UEFI settings and TPM. A TPM that the older system cannot read is refused before anything is sent. If the answer is lost after libvirt there has taken the machine, it is removed again. |
 
 ## Not tested
 
@@ -194,5 +195,5 @@ The check for changed files skips places the system writes to by itself, such as
 - **libvirt with one service for each part:** recognised in tests on a simulated computer only. Debian and Ubuntu use a single service.
 - **Installers of distributions:** machines were started from a small test CD and from a cloud image, not through a whole installation.
 - **SPICE:** set up only where QEMU has it, which needs a package of its own. The test machines do not have that.
-- **Large memory pages, the guest agent and many processors:** DAST's settings were checked, not their effect in a guest.
+- **Large memory pages and many processors:** DAST's settings were checked, not their effect in a guest.
 - **Not offered for virtual machines:** handing over graphics cards and other devices, moving a running machine, snapshots of a running machine without its memory, Xen, LXC, clusters, drivers for Windows, and networks with IPv6.
