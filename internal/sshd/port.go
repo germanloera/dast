@@ -1,9 +1,11 @@
 package sshd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
@@ -144,14 +146,18 @@ func (c *port) Plan(ctx context.Context, env *operation.Env) (operation.Plan, er
 		if len(c.ports) == 0 {
 			return p, errors.New("this is the only port of the SSH server. Open another one first")
 		}
-		who, err := c.proof(ctx, env)
+		who, local, err := c.proof(ctx, env)
 		if err != nil {
 			return p, err
 		}
-		if who == "" {
+		if who == nil && local {
+			return p, fmt.Errorf("the only logins over %s come from this computer itself or from its own containers and virtual machines. They do not show that the port can be reached from outside. Log in there from another computer, keep it open, and try again. If there is no other computer, keep both ports", words(c.ports))
+		}
+		if who == nil {
 			return p, fmt.Errorf("port %d can be closed only while an administrator is logged in over %s. Log in there in a second terminal, keep it open, and try again", c.p.Port, words(c.ports))
 		}
 		p.Changes = append(p.Changes, operation.Change{Subject: fmt.Sprintf("Port %d", c.p.Port), Action: "close", Detail: "then only " + words(c.ports)})
+		p.Warnings = append(p.Warnings, fmt.Sprintf("the proof that another port works is the login of %s from %s over port %d. Check that this is the way you need: other networks may be treated differently", who.User, who.Addr, who.Port))
 		p.Warnings = append(p.Warnings, fmt.Sprintf("everything that logs in here over port %d, also backups and other computers, must use %s from now on", c.p.Port, words(c.ports)))
 	} else {
 		if slices.Contains(have, c.p.Port) {
@@ -474,22 +480,75 @@ func guarded(ctx context.Context, env *operation.Env, ports []int) error {
 	}
 }
 
-// proof names an administrator who is logged in over one of the ports.
-func (c *port) proof(ctx context.Context, env *operation.Env) (string, error) {
+// ownAddrs are the addresses of this computer, also those that come and go.
+// Tests replace it.
+var ownAddrs = net.InterfaceAddrs
+
+// inside tells whether an address is part of this computer: its own, or behind
+// a bridge that no network card belongs to, as for containers and virtual
+// machines. Logins from there do not pass the way from outside.
+func inside(ctx context.Context, env *operation.Env) (func(netip.Addr) bool, error) {
+	l, err := ownAddrs()
+	if err != nil {
+		return nil, err
+	}
+	o, err := network.System{FS: env.FS, Run: env.Run}.Look(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var in []netip.Prefix
+	for _, a := range l {
+		if n, err := netip.ParsePrefix(a.String()); err == nil {
+			x := n.Addr().Unmap()
+			in = append(in, netip.PrefixFrom(x, x.BitLen()))
+		}
+	}
+	for _, b := range o.Links {
+		out := slices.ContainsFunc(o.Links, func(m network.Link) bool {
+			return m.Master == b.Name && slices.Contains([]string{"ethernet", "wifi", "bond", "team", "vlan"}, m.Kind)
+		})
+		for _, a := range b.Addresses {
+			if b.Kind == "bridge" && !out {
+				in = append(in, a.Prefix.Masked())
+			}
+		}
+	}
+	return func(a netip.Addr) bool {
+		a = a.WithZone("").Unmap()
+		return a.IsLoopback() || slices.ContainsFunc(in, func(p netip.Prefix) bool { return p.Contains(a) })
+	}, nil
+}
+
+// proof finds a login of an administrator from another computer over one of
+// the ports. If there are only logins from this computer, local is set.
+func (c *port) proof(ctx context.Context, env *operation.Env) (found *Session, local bool, err error) {
 	l, err := Open(ctx, env, time.Time{})
 	if err != nil {
-		return "", err
+		return nil, false, err
 	}
 	db, err := users.Load(env.FS)
 	if err != nil {
-		return "", err
+		return nil, false, err
 	}
+	in, err := inside(ctx, env)
+	if err != nil {
+		return nil, false, fmt.Errorf("the addresses of this computer cannot be read: %w", err)
+	}
+	// The plan names the login, so it must not depend on the kernel's order.
+	slices.SortFunc(l, func(a, b Session) int {
+		return cmp.Or(cmp.Compare(a.Addr, b.Addr), cmp.Compare(a.User, b.User), cmp.Compare(a.Port, b.Port))
+	})
 	for _, s := range l {
-		if slices.Contains(c.ports, s.Port) && (s.User == "root" || db.IsAdmin(s.User)) {
-			return s.User, nil
+		if !slices.Contains(c.ports, s.Port) || s.User != "root" && !db.IsAdmin(s.User) {
+			continue
 		}
+		if a, err := netip.ParseAddr(s.Addr); err != nil || in(a) {
+			local = true
+			continue
+		}
+		return &s, false, nil
 	}
-	return "", nil
+	return nil, local, nil
 }
 
 // Session is a login that is open now.

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
@@ -21,6 +23,8 @@ type portFake struct {
 	*fake
 	env    *operation.Env
 	broken int // a port that is configured but does not open
+	links  string
+	more   string // of the table of connections
 }
 
 func (f *portFake) ports() (out []int) {
@@ -45,7 +49,7 @@ func (f *portFake) kernel(over int) {
 			fmt.Fprintf(&b, "0: 00000000:%04X 00000000:0000 0A\n", n)
 		}
 	}
-	fmt.Fprintf(&b, "1: 0A0200C0:%04X 010200C0:1388 01\n", over)
+	fmt.Fprintf(&b, "1: 0A0200C0:%04X 010200C0:1388 01\n%s", over, f.more)
 	os.MkdirAll(f.fs.Host("/proc/net"), 0o755)
 	os.WriteFile(f.fs.Host("/proc/net/tcp"), []byte(b.String()), 0o644)
 }
@@ -58,6 +62,12 @@ func (f *portFake) Look(n string) (string, error) {
 }
 
 func (f *portFake) Run(ctx context.Context, c execx.Cmd) (execx.Result, error) {
+	if c.Name == "ip" {
+		if slices.Contains(c.Args, "address") {
+			return execx.Result{Stdout: f.links}, nil
+		}
+		return execx.Result{}, nil
+	}
 	r, err := f.fake.Run(ctx, c)
 	if c.Name == "sshd" && err == nil {
 		r.Stdout = strings.Replace(r.Stdout, "listenaddress 127.0.0.1:22\n", "", 1)
@@ -77,6 +87,9 @@ func portSetup(t *testing.T) (*operation.Env, *portFake) {
 	env.Run = p
 	env.Self = func() ([]byte, error) { return []byte("x"), nil }
 	p.kernel(22)
+	ownAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.IPv4(192, 0, 2, 10).To4(), Mask: net.CIDRMask(24, 32)}}, nil
+	}
 	Probe = func(a string) (string, error) {
 		ap := netip.MustParseAddrPort(a)
 		if int(ap.Port()) == p.broken || !slices.Contains(p.ports(), int(ap.Port())) {
@@ -138,6 +151,64 @@ func TestPort(t *testing.T) {
 	}
 	if _, _, err := doPort(t, env, PortParams{Port: 2022, Close: true}); err == nil || !strings.Contains(err.Error(), "only port") {
 		t.Error(err)
+	}
+}
+
+// Logins that never pass the way from outside prove nothing about it.
+func TestPortProofFromOutside(t *testing.T) {
+	const bridge = `[{"ifname":"docker0","link_type":"ether","linkinfo":{"info_kind":"bridge"},"addr_info":[{"local":"192.0.2.129","prefixlen":25}]},{"ifname":"veth1","link_type":"ether","master":"docker0","linkinfo":{"info_kind":"veth"}}`
+	for _, c := range []struct {
+		name, addr, hex, links string
+		good                   bool
+	}{
+		{"another computer", "192.0.2.1", "010200C0", "", true},
+		{"loopback", "127.0.0.1", "0100007F", "", false},
+		{"own address", "192.0.2.10", "0A0200C0", "", false},
+		{"container", "192.0.2.130", "820200C0", bridge + "]", false},
+		{"bridge with a network card", "192.0.2.130", "820200C0", bridge + `,{"ifname":"eth0","link_type":"ether","master":"docker0"}]`, true},
+	} {
+		env, f := portSetup(t)
+		if _, o, err := doPort(t, env, PortParams{Port: 2022}); err != nil || o.Status != operation.Done {
+			t.Fatal(err, o)
+		}
+		f.links, f.more = c.links, "2: 0A0200C0:07E6 "+c.hex+":1770 01\n"
+		f.kernel(22)
+		f.log = fmt.Sprintf("1765500000.000001 host sshd-session[7]: Accepted publickey for alice from %s port 6000 ssh2: ED25519 %s\n", c.addr, print())
+		p, _, err := doPort(t, env, PortParams{Port: 22, Close: true})
+		if c.good && (err != nil || !strings.Contains(strings.Join(p.Warnings, " "), "alice from "+c.addr+" over port 2022")) {
+			t.Errorf("%s: %v %q", c.name, err, p.Warnings)
+		}
+		if !c.good && (err == nil || !strings.Contains(err.Error(), "keep both ports")) {
+			t.Errorf("%s counted as a proof: %v", c.name, err)
+		}
+	}
+}
+
+// Several logins must not make the plan change by itself.
+func TestPortPlansStayTheSame(t *testing.T) {
+	env, f := portSetup(t)
+	doPort(t, env, PortParams{Port: 2022})
+	rows, logs := []string{}, []string{}
+	for i := 1; i < 9; i++ {
+		rows = append(rows, fmt.Sprintf("%d: 0A0200C0:07E6 %02X0200C0:%04X 01\n", i, i, 6000+i))
+		logs = append(logs, fmt.Sprintf("1765500000.00000%d host sshd-session[7]: Accepted publickey for alice from 192.0.2.%d port %d ssh2: ED25519 %s\n", i, i, 6000+i, print()))
+	}
+	first := ""
+	for range 30 {
+		rand.Shuffle(len(rows), func(i, j int) { rows[i], rows[j] = rows[j], rows[i] })
+		rand.Shuffle(len(logs), func(i, j int) { logs[i], logs[j] = logs[j], logs[i] })
+		f.more, f.log = strings.Join(rows, ""), strings.Join(logs, "")
+		f.kernel(22)
+		p, err := operation.Prepare(context.Background(), env, &port{p: PortParams{Port: 22, Close: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == "" {
+			first = p.Digest()
+		}
+		if p.Digest() != first {
+			t.Fatalf("%+v", p)
+		}
 	}
 }
 

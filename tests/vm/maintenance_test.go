@@ -157,7 +157,17 @@ func upkeepPort(m *machine) {
 	m.refused(sshd.PortID, shut, "only while an administrator is logged in over port 2022")
 	m.stay(3, 2022, "bob")
 	m.refused(sshd.PortID, shut, "only while an administrator is logged in")
+	// A login from this computer itself, or from a bridge of its own, does not
+	// show that anybody outside gets in.
+	m.sh("root", `ip link add own0 type bridge; ip addr add 10.98.0.1/24 dev own0; ip link set own0 up; ip netns add own; ip link add o0 type veth peer name eth0 netns own; ip link set o0 master own0 up
+ip -n own addr add 10.98.0.2/24 dev eth0; ip -n own link set eth0 up
+for n in '' 'ip netns exec own'; do a=10.98.0.1; [ -n "$n" ] || a=127.0.0.1
+setsid nohup $n ssh -i /root/client -p 2022 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null alice@$a 'sleep 600' </dev/null >>/root/own.log 2>&1 &
+done; sleep 4; ss -Htn state established sport = :2022 | grep -q '10.98.0.2:'`)
+	m.refused(sshd.PortID, shut, "keep both ports")
 	held := m.stay(1, 2022, "alice")
+	shown, _ := m.planText(sshd.PortID, shut)
+	m.contains(shown, "alice from 10.99.1.2 over port 2022")
 	m.want(sshd.PortID, shut, operation.Done)
 	if !m.reaches(1, "10.99.1.1", 2022) || m.reaches(1, "10.99.1.1", 22) || !held() || !alive() {
 		m.t.Errorf("after closing: %s", m.sh("root", "ss -Hltnp"))
