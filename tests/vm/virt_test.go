@@ -144,7 +144,12 @@ func (m *machine) confirmed(r permissions.Request, resp permissions.Response, s 
 // guest runs a command in a machine, over its serial console.
 func (m *machine) guest(name, command string) string {
 	m.t.Helper()
-	return strings.TrimSpace(m.sh("root", fmt.Sprintf("python3 /root/guest.py %s '%s'", name, strings.ReplaceAll(command, "'", `'\''`))))
+	out, err := m.try("root", fmt.Sprintf("python3 /root/guest.py %s '%s'", name, strings.ReplaceAll(command, "'", `'\''`)))
+	if err != nil {
+		why, _ := m.try("root", fmt.Sprintf("virsh -c qemu:///system domstate %[1]s --reason; date; tail -n 30 /var/log/libvirt/qemu/%[1]s.log; journalctl --no-pager -n 60 | cut -c1-220", name))
+		m.t.Fatalf("in %s: %s\n%v\n%s\n%s", name, command, err, out, why)
+	}
+	return strings.TrimSpace(out)
 }
 
 func (m *machine) guestGives(name, command, want string) {

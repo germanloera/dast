@@ -172,6 +172,13 @@ func act(ctx context.Context, env *operation.Env, t *task, p ActionParams) error
 			return do("destroy")(ctx)
 		})
 		t.expect(c, m.UUID, state(Running))
+		runs := t.verify
+		t.verify = func(ctx context.Context) error {
+			if err := runs(ctx); err != nil {
+				return err
+			}
+			return c.steady(ctx, m.UUID)
+		}
 	case Shutdown:
 		if t.plan.Nothing = off; off {
 			return nil

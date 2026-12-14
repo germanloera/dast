@@ -561,3 +561,44 @@ func TestNewVolumeAfterFaults(t *testing.T) {
 		t.Errorf("%+v %v", v, err)
 	}
 }
+
+// A machine that ends right after its start was not started.
+func TestStartStays(t *testing.T) {
+	old := pause
+	pause = time.Millisecond
+	defer func() { pause = old }()
+	for _, dies := range []bool{false, true} {
+		l, env := newLab(t)
+		l.on = ""
+		b, err := json.Marshal(ActionParams{UUID: labDB, Action: Start})
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, err := Registry()[ActionID](b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := operation.Prepare(context.Background(), env, op); err != nil {
+			t.Fatal(err)
+		}
+		looks := 0
+		l.before = func(_ context.Context, a string) (bool, error) {
+			switch {
+			case strings.HasPrefix(a, "start "):
+				l.on = labDB
+				return true, nil
+			case strings.HasPrefix(a, "domstats") && strings.HasSuffix(a, labDB):
+				if looks++; dies && looks == 3 {
+					l.on = ""
+				}
+			}
+			return false, nil
+		}
+		if err := op.Apply(context.Background(), env); err != nil {
+			t.Fatal(err)
+		}
+		if err := op.Verify(context.Background(), env); (err != nil) != dies || dies && !strings.Contains(err.Error(), "right after its start") {
+			t.Errorf("dies %v: %v", dies, err)
+		}
+	}
+}
