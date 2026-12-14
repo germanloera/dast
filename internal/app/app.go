@@ -66,6 +66,7 @@ func init() {
 		{"Hardware & Drivers", (*App).hardware},
 		{"Storage Management", (*App).storage},
 		{"Docker Management", (*App).docker},
+		{"Virtualization", (*App).virtualization},
 		{"Network Management", (*App).network},
 		{"Wi-Fi Management", (*App).wifi},
 		{"Firewall", (*App).firewall},
