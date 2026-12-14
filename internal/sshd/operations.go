@@ -322,13 +322,7 @@ func answers(ctx context.Context, env *operation.Env) error {
 			if err != nil {
 				continue
 			}
-			if a.Addr().IsUnspecified() {
-				ip := netip.MustParseAddr("127.0.0.1")
-				if a.Addr().Is6() {
-					ip = netip.IPv6Loopback()
-				}
-				a = netip.AddrPortFrom(ip, a.Port())
-			}
+			a = local(a)
 			text, err := Probe(a.String())
 			if err == nil && strings.HasPrefix(text, "SSH-") {
 				return nil
@@ -363,6 +357,7 @@ type Status struct {
 	Managed   map[string]string `json:"managed"`
 	Conflict  string            `json:"conflict,omitempty"` // why DAST cannot change anything
 	Addresses []string          `json:"addresses"`
+	Ports     []int             `json:"ports"`
 	Methods   string            `json:"methods,omitempty"`
 	Access    []Access          `json:"access"`
 }
@@ -390,7 +385,7 @@ func (s *status) Apply(ctx context.Context, env *operation.Env) error {
 	if err != nil {
 		return err
 	}
-	s.s = Status{Running: srv.unit.Running(), OnDemand: srv.socket, Values: map[string]string{}, Addresses: l.all["listenaddress"], Access: l.list()}
+	s.s = Status{Running: srv.unit.Running(), OnDemand: srv.socket, Values: map[string]string{}, Addresses: l.all["listenaddress"], Ports: l.all.Ports(), Access: l.list()}
 	for _, o := range Options {
 		if _, ok := l.all[o.Key]; ok || o.Key == AllowUsers || o.Key == AllowGroups {
 			s.s.Values[o.Key] = l.all.Value(o.Key)
@@ -412,9 +407,15 @@ type LoginsParams struct {
 	Since time.Time `json:"since"`
 }
 
+// LoginSeen is a login, and whether it is still open.
+type LoginSeen struct {
+	authlog.Login
+	Open int `json:"open,omitempty"` // the port of this computer, while the session lasts
+}
+
 type logins struct {
 	p   LoginsParams
-	out []authlog.Login
+	out []LoginSeen
 }
 
 func (*logins) ID() string                                                       { return LoginsID }
@@ -425,14 +426,26 @@ func (*logins) Verify(context.Context, *operation.Env) error                    
 func (*logins) Rollback(context.Context, *operation.Env, string) error           { return nil }
 func (l *logins) Result() any                                                    { return l.out }
 func (l *logins) Apply(ctx context.Context, env *operation.Env) (err error) {
-	l.out, err = authlog.Accepted(ctx, env.Run, env.FS, l.p.Since, env.Now())
-	return err
+	all, err := authlog.Accepted(ctx, env.Run, env.FS, l.p.Since, env.Now())
+	if err != nil {
+		return err
+	}
+	now, _ := Open(ctx, env, l.p.Since) // only adds the port
+	for _, x := range all {
+		s := LoginSeen{Login: x}
+		if i := slices.IndexFunc(now, func(o Session) bool { return o.Login == x }); i >= 0 {
+			s.Open = now[i].Port
+		}
+		l.out = append(l.out, s)
+	}
+	return nil
 }
 
 // Registry returns the operations of this package.
 func Registry() operation.Registry {
 	return operation.Registry{
 		ChangeID: operation.Build(newChange),
+		PortID:   operation.Build(func(p PortParams) operation.Operation { return &port{p: p} }),
 		LoginsID: operation.Build(func(p LoginsParams) operation.Operation { return &logins{p: p} }),
 		StatusID: operation.Build(func(struct{}) operation.Operation { return &status{} }),
 	}

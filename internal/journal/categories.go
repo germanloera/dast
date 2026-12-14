@@ -60,6 +60,7 @@ type Category struct {
 	// every system has such messages.
 	programs, files []string
 	what            string
+	note            string // always told with the messages
 }
 
 // units selects what services write, and what systemd says about them.
@@ -95,7 +96,7 @@ const (
 	kernelTransport = "_TRANSPORT=kernel"
 	wallPattern     = `\[UFW [A-Z ]+\]|_(?:REJECT|DROP|DENIED): |dast_guard|nf_tables|nf_conntrack`
 	partsPattern    = `\b(?:usb|pci|pcieport|nvme|ata[0-9]|scsi|sd[a-z]|mce|edac|thermal|acpi|iommu|dmar|firmware|bluetooth|drm|nvidia|amdgpu|i915|nouveau|iwlwifi|r8169|e1000e?|igb|snd_[a-z_]+|hid|input|battery|i2c|tpm)\b|hardware error|machine check|i/o error|medium error|temperature`
-	copyPattern     = `subsystem request for sftp|sftp-server|internal-sftp|\bscp\b|subsystem 'sftp'`
+	copyPattern     = `subsystem request for sftp|sftp-server|internal-sftp|\bscp\b|starting session: subsystem 'sftp'`
 )
 
 var syslog = []string{"/var/log/syslog", "/var/log/messages"}
@@ -132,7 +133,8 @@ var Categories = []Category{
 	{ID: SSH, Label: "SSH", journal: []source{programs("sshd", "sshd-session", "sshd-auth"), units("ssh", "ssh.socket")},
 		texts: []text{{glob: "/var/log/auth.log", only: byName(`sshd(?:-session|-auth)?`)}, {glob: "/var/log/secure", only: byName(`sshd(?:-session|-auth)?`)}}, programs: []string{"sshd"}, what: "the SSH server"},
 	{ID: SCP, Label: "SCP", Help: "copies over SSH to and from this computer", journal: []source{{match: []string{"_COMM=sshd", "_COMM=sshd-session", "_COMM=sftp-server"}, only: expr(copyPattern)}},
-		texts: []text{{glob: "/var/log/auth.log", only: expr(copyPattern)}, {glob: "/var/log/secure", only: expr(copyPattern)}}, programs: []string{"sshd"}, what: "the SSH server"},
+		texts: []text{{glob: "/var/log/auth.log", only: expr(copyPattern)}, {glob: "/var/log/secure", only: expr(copyPattern)}}, programs: []string{"sshd"}, what: "the SSH server",
+		note: "the SSH server notes copies from other computers only with the setting LogLevel VERBOSE; the logins for them are under SSH. Your own copies with DAST are always here"},
 	{ID: Hardware, Label: "Hardware", journal: []source{{match: []string{kernelTransport}, only: expr(partsPattern)}, units("systemd-udevd", "bluetooth", "cups", "upower", "fwupd", "smartmontools", "smartd", "mdmonitor", "thermald", "bolt")},
 		texts: append([]text{{glob: "/var/log/kern.log", only: expr(partsPattern)}}, inSyslog(byName("udevd", "systemd-udevd", "smartd", "mdadm", "cupsd", "bluetoothd"))...)},
 	{ID: Desktops, Label: "Desktop environments", journal: []source{programs("gnome-shell", "gnome-control-center", "nautilus", "plasmashell", "kwin_x11", "kwin_wayland", "kded5", "kded6", "krunner", "xfce4-panel", "xfdesktop", "xfwm4", "xfsettingsd", "thunar", "Thunar",

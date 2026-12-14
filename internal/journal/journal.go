@@ -166,6 +166,9 @@ func Read(ctx context.Context, env *operation.Env, p Params) (out Log, err error
 	if p.Name == "" {
 		fromFiles(env, p, c, journal, &out)
 	}
+	if c.note != "" {
+		out.note("%s", c.note)
+	}
 	out.sort(p.Lines)
 	return out, nil
 }

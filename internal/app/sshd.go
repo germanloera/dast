@@ -3,16 +3,19 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/germanloera/dast/internal/authlog"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/permissions"
 	"github.com/germanloera/dast/internal/sshd"
 	"github.com/germanloera/dast/internal/ui"
 	"github.com/germanloera/dast/internal/users"
+	"github.com/germanloera/dast/internal/validation"
 )
 
 func (a *App) sshServer() {
@@ -55,12 +58,44 @@ func (a *App) sshServer() {
 			items = append(items, ui.Item{Label: "Remove the rules set by DAST", Detail: "back to the other configuration files"})
 			act = append(act, func() { a.change(sshd.ChangeID, "Remove", sshd.Params{Reset: true}) })
 		}
+		items = append(items, ui.Item{Label: "Ports", Detail: joinInts(s.Ports)})
+		act = append(act, func() { a.sshPorts(s.Ports) })
 		n, ok := a.UI.Menu("SSH Server", intro, items, "Back")
 		if !ok {
 			return
 		}
 		act[n]()
 	}
+}
+
+// sshPorts changes the port in two steps, so that the old one stays until the
+// new one was used.
+func (a *App) sshPorts(now []int) {
+	var m menuItems
+	m.add("Open another port", "the present one stays open", func() {
+		v, ok := a.UI.Form("Open another port", "The firewall is opened for it in the same way as for the present port. Everything returns by itself if you do not confirm it.", []ui.Field{
+			{Label: "Port", Value: "", Help: "from 1 to 65535. Another port keeps simple attacks away, but does not replace good passwords or keys", Check: func(s string) error {
+				if err := validation.Port(s); err != nil {
+					return err
+				}
+				if n, _ := strconv.Atoi(s); slices.Contains(now, n) {
+					return errors.New("the server listens there already")
+				}
+				return nil
+			}}})
+		if ok {
+			n, _ := strconv.Atoi(v[0])
+			a.change(sshd.PortID, "Open", sshd.PortParams{Port: n})
+		}
+	})
+	if len(now) > 1 {
+		for _, n := range now {
+			m.add(fmt.Sprintf("Close port %d", n), "only while you are logged in over another one", func() {
+				a.change(sshd.PortID, "Close", sshd.PortParams{Port: n, Close: true})
+			})
+		}
+	}
+	a.choose("Ports of the SSH server", "To move to another port: open it, log in there in a second terminal, then close the old one.", m)
 }
 
 func sshValue(key, v string) string {
@@ -137,6 +172,14 @@ func (a *App) trial(t *operation.Trial) bool {
 	seen := "not checked yet"
 	title, ask := "Can you still log in?", "Open a second terminal and log in through SSH now. Keep this one open."
 	first := ui.Item{Label: "Look for new logins", Detail: seen}
+	if t.Operation == sshd.PortID {
+		var p sshd.PortParams
+		if json.Unmarshal(t.Params, &p) == nil && !p.Close {
+			title, ask = "Does the new port work?", fmt.Sprintf("Open a second terminal on another computer and log in with: ssh -p %d. Keep this one open.", p.Port)
+		} else {
+			ask = fmt.Sprintf("Open a second terminal and log in through SSH over another port than %d. Keep this one open.", p.Port)
+		}
+	}
 	onNetwork := !strings.HasPrefix(t.Operation, "sshd.")
 	if onNetwork {
 		first.Detail = ""
@@ -168,12 +211,16 @@ func (a *App) trial(t *operation.Trial) bool {
 				}
 				continue
 			}
-			l, ok := query[[]authlog.Login](a, sshd.LoginsID, sshd.LoginsParams{Since: t.Started})
+			l, ok := query[[]sshd.LoginSeen](a, sshd.LoginsID, sshd.LoginsParams{Since: t.Started})
 			if !ok {
 				continue
 			}
 			if seen = "none since the change"; len(l) > 0 {
-				seen = fmt.Sprintf("%s from %s at %s", l[0].User, l[0].Addr, l[0].Time.Local().Format("15:04:05"))
+				x := l[max(0, slices.IndexFunc(l, func(x sshd.LoginSeen) bool { return x.Open > 0 }))]
+				seen = fmt.Sprintf("%s from %s at %s", x.User, x.Addr, x.Time.Local().Format("15:04:05"))
+				if x.Open > 0 {
+					seen += fmt.Sprintf(" over port %d", x.Open)
+				}
 			}
 			first.Detail = seen
 		case 1:

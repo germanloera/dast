@@ -27,12 +27,13 @@ type Login struct {
 	Time        time.Time `json:"time"`
 	User        string    `json:"user"`
 	Addr        string    `json:"addr"`
+	Port        int       `json:"port,omitempty"` // of the other side
 	Fingerprint string    `json:"fingerprint,omitempty"`
 }
 
 var (
 	lineRE     = regexp.MustCompile(`^(\S+|[A-Z][a-z]{2} [ 0-9][0-9] [0-9:]{8}) \S+ sshd(?:-session)?\[[0-9]+\]: (.*)$`)
-	acceptedRE = regexp.MustCompile(`^Accepted ([a-z/-]+) for (\S+) from (\S+) port [0-9]+ ssh2(?:: \S+ (SHA256:[A-Za-z0-9+/]+))?$`)
+	acceptedRE = regexp.MustCompile(`^Accepted ([a-z/-]+) for (\S+) from (\S+) port ([0-9]+) ssh2(?:: \S+ (SHA256:[A-Za-z0-9+/]+))?$`)
 )
 
 // Stamp parses the time formats of journalctl and of the usual text logs.
@@ -66,7 +67,8 @@ func parse(text string, now time.Time) (out []Login) {
 		}
 		t, ok := Stamp(m[1], now)
 		if _, err := netip.ParseAddr(a[3]); err == nil && ok {
-			out = append(out, Login{Time: t, User: a[2], Addr: a[3], Fingerprint: a[4]})
+			n, _ := strconv.Atoi(a[4])
+			out = append(out, Login{Time: t, User: a[2], Addr: a[3], Port: n, Fingerprint: a[5]})
 		}
 	}
 	return
