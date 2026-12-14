@@ -3,8 +3,10 @@
 package vm
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -29,7 +31,7 @@ var upkeepSteps = []upkeepStep{
 	{"ssh socket", upkeepSocket}, {"ssh port in the screens", upkeepPortScreens},
 	{"cockpit", upkeepCockpit}, {"cockpit and a firewall", upkeepCockpitWall}, {"cockpit without dast", upkeepCockpitOwn},
 	{"audit", upkeepAudit}, {"audit of a computer in order", upkeepAuditGood}, {"without systemd", upkeepWithoutSystemd},
-	{"backups of areas", upkeepAreas}, {"restoring areas", upkeepRestore}, {"restoring people", upkeepPeople}, {"restoring in the screens", upkeepRestoreScreens}, {"restoring machines and projects", upkeepRestoreMachines}, {"carrying a backup away", upkeepMove},
+	{"backups of areas", upkeepAreas}, {"restoring areas", upkeepRestore}, {"restoring people", upkeepPeople}, {"restoring in the screens", upkeepRestoreScreens}, {"restoring machines and projects", upkeepRestoreMachines}, {"carrying a backup away", upkeepMove}, {"restoring on another computer", upkeepElsewhere},
 }
 
 func TestMaintenance(t *testing.T) {
@@ -46,6 +48,20 @@ func TestMaintenance(t *testing.T) {
 			m.upkeep(upkeepSteps)
 		})
 	}
+}
+
+// dast is the program under test, also where the machine was made elsewhere.
+func (m *machine) dast() string {
+	m.t.Helper()
+	p := filepath.Join(m.t.TempDir(), "dast")
+	b, err := base64.StdEncoding.DecodeString(m.sh("root", "base64 -w0 /usr/local/bin/dast"))
+	if err == nil {
+		err = os.WriteFile(p, b, 0o700)
+	}
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return p
 }
 
 func (m *machine) upkeep(l []upkeepStep) {

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/germanloera/dast/internal/archive"
 	"github.com/germanloera/dast/internal/audit"
 	"github.com/germanloera/dast/internal/cockpit"
 	"github.com/germanloera/dast/internal/guard"
@@ -196,4 +197,21 @@ func upkeepWithoutSystemd(m *machine) {
 	if !m.reaches(1, "10.99.1.1", 22) || m.reaches(1, "10.99.1.1", 2022) {
 		m.t.Error("the old state did not return")
 	}
+
+	m.sh("root", "echo 'Port 2022' > /etc/ssh/sshd_config.d/10-x.conf; echo 'vm.swappiness=10' > /etc/sysctl.d/90-x.conf; mkdir -p /etc/docker; echo '{}' > /etc/docker/daemon.json")
+	id := m.saveAreas(archive.CreateParams{Areas: allAreas()})
+	m.sh("root", "rm /etc/ssh/sshd_config.d/10-x.conf /etc/sysctl.d/90-x.conf /etc/docker/daemon.json; echo '# x' >> /etc/fstab")
+	for _, a := range []string{"docker", "mounts", "policies"} {
+		m.want(archive.RestoreID, archive.RestoreParams{ID: id, Area: a}, operation.Done)
+	}
+	m.keep()
+	m.want(archive.RestoreID, archive.RestoreParams{ID: id, Area: "ssh"}, operation.Done)
+	if !m.reaches(1, "10.99.1.1", 2022) || m.reaches(1, "10.99.1.1", 22) {
+		m.t.Error("the restored port is not open")
+	}
+	m.timeout()
+	if !m.reaches(1, "10.99.1.1", 22) || m.reaches(1, "10.99.1.1", 2022) {
+		m.t.Error("the old port did not return")
+	}
+	m.gives("cat /etc/sysctl.d/90-x.conf; grep -c '# x' /etc/fstab || true", "vm.swappiness=10\n0")
 }

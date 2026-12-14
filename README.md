@@ -2,7 +2,7 @@
 
 DAST is a system administration tool for Debian, Ubuntu and their derivatives, inspired by openSUSE's YaST. It is one static executable that runs in any terminal: locally, over SSH or on a serial console. It needs no runtime, interpreter or extra library.
 
-**This is an early version.** It covers the daily administration of a computer, its network and firewall, containers, virtual machines, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
+**This is an early version.** It covers the daily administration of a computer, its network and firewall, containers, virtual machines, secure access to it, copying files between computers, desktop environments, Cockpit, a security audit, and backups of the configuration. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
 
 ## What works today
 
@@ -22,13 +22,15 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | Wi-Fi Management | Find networks, connect, disconnect and forget them, and switch the radio on or off, through NetworkManager |
 | Firewall | See which ports can be reached and by whom; open ports, allow and block addresses, and switch UFW or firewalld on and off |
 | Security & SSH: Root Account | See what root can do, lock or unlock its password, deny root over SSH |
-| Security & SSH: SSH Server | See who can log in; set rules for root, passwords, keys, attempts, timeouts, users and groups |
+| Security & SSH: SSH Server | See who can log in; set rules for root, passwords, keys, attempts, timeouts, users and groups; move the server to another port, with the old one open until a login over the new one has worked |
 | Security & SSH: SSH Keys | Generate, import, export and delete keys; choose which keys open your account |
 | Security & SSH: Servers | Install your key on another computer, check it, see and remove installed keys |
 | Security & SSH: Brute Force Protection | Block addresses that guess passwords for SSH, with rules, exceptions and history |
 | SCP - Secure Copy | Copy files and directories to and from one or several servers, checked with SHA-256; continue interrupted transfers; see the history |
 | Desktop Environment Manager | Install, choose, start once and remove Budgie, Cinnamon, GNOME, KDE Plasma, LXDE, LXQt, MATE and Xfce, several side by side; switch between GDM, SDDM and LightDM; start the computer with or without graphics; export the selection to another computer |
-| Backup & Restore | Back up files from `/etc`, see what a restore would change, and restore |
+| Cockpit | Install the web interface for this computer alone or for chosen networks; change its port, the networks that reach it, and when it logs people out; check its certificate; switch it on and off; remove it |
+| Security Audit | Look at accounts, sudo, SSH, firewall, open ports, updates, file permissions, Docker, libvirt, Cockpit, backups and more. Findings are sorted by importance and lead to the place where they can be solved. What could not be checked is named. |
+| Backup & Restore | Back up single files from `/etc`, see what a restore would change, and restore. Save eighteen areas of the configuration into one file, compare them with the computer, restore them one by one, and carry them encrypted to another computer |
 | Logs & Diagnostics | Messages of the whole computer in sixteen categories, from the journal of systemd and from log files: filter by time, level and text, follow, errors since the last start, save to a file. Known forms of passwords, tokens and keys are hidden. Also every change made with DAST |
 | Settings | Change DAST's own settings for all users |
 
@@ -47,6 +49,8 @@ Start it as a normal user. DAST asks for your password through `sudo` only when 
 |---|---|
 | `--report` | Print the system report and exit |
 | `--report --json` | The same as JSON |
+| `--audit` | Print the security audit and exit. Without administrator rights, parts are "not checked" |
+| `--audit --json` | The same as JSON |
 | `--text` | Numbered menus instead of the full-screen interface |
 | `--dry-run` | Show plans without changing anything |
 | `--version` | Print the version |
@@ -82,6 +86,14 @@ Long lists can be filtered: type `/` and part of a name.
 - **A machine with a TPM cannot be moved to an older system,** because the program for TPMs there cannot read what a newer one wrote. DAST checks this before it sends anything.
 - **Cloud images are only downloaded from an address that you give,** over HTTPS and with a checksum that you enter.
 - **Passwords for SSH can be switched off only after a login with a key has worked.**
+- **A second SSH port is proven from outside.** DAST closes the old port only after somebody from another computer has logged in over the new one. The firewall and the brute force protection follow the port.
+- **Cockpit listens everywhere when its package is installed alone.** DAST writes its limits before the installation, so that the port is never open to others, not even for a moment. Only networks that you name can reach it.
+- **The audit changes nothing.** It finds settings, not break-ins, and "nothing found" is not a promise.
+- **Backups of areas leave secrets out** unless you include them: private keys, password hashes, passwords of networks and repositories. The plan names each file that is left out. DAST looks for names and for text that looks like a password, so a secret in an unusual form can be missed.
+- **A backup with secrets leaves the computer only with a passphrase.** Nobody can open it without that, also not DAST. The program `age` opens it too.
+- **Restore backups only from people you trust.** DAST refuses files that are damaged or lead to other places, but whoever made a backup decides what the settings in it do.
+- **Restoring does not delete anything** unless you choose it, and never changes accounts that exist. Network settings and mounted disks are restored only on the same computer, package sources only on the same version of the system.
+- **Backups of areas hold settings,** not home directories, databases, the content of volumes or the disks of machines. They are made when you ask for it, not by a timetable.
 - **Brute force protection is a service of its own,** `dast-guard`. It starts only when you switch it on, and needs nftables.
 - **Copying needs no `scp` or `sftp` on this computer.** DAST uses SFTP, and the older SCP protocol for servers that have nothing else.
 - **Existing files are skipped** unless you choose to replace them. Permissions and dates are kept only if you ask for it.
@@ -114,6 +126,9 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/etc/dast/config.json` | Settings for all users |
 | `/etc/dast/patterns` | Your own software patterns |
 | `/etc/ssh/sshd_config.d/00-dast.conf` | Rules for the SSH server |
+| `/etc/ssh/sshd_config.d/00-dast-port.conf`, `/etc/systemd/system/ssh.socket.d/00-dast-port.conf` | Ports of the SSH server; the second where systemd opens them |
+| `/etc/systemd/system/cockpit.socket.d/90-dast.conf` | Where Cockpit listens, and for whom |
+| `/etc/cockpit/cockpit.conf` | Settings of Cockpit. What others wrote there stays. |
 | `/etc/dast/guard.json` | Rules of the brute force protection |
 | `/etc/netplan`, `/etc/NetworkManager/system-connections`, `/etc/network/interfaces` | Network settings, in the files of the program in charge |
 | `/etc/NetworkManager/conf.d/90-dast.conf` | Makes NetworkManager use fixed addresses after a restart, where the system needs it |
@@ -135,7 +150,7 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/etc/apt/keyrings` | Keys of repositories you add |
 | `/etc/sudoers.d/dast-*` | Sudo rules made with DAST |
 | `~/.config/dast/config.json` | Your own settings, which take precedence. Create it by hand. |
-| `/var/lib/dast/backups` | Backups, readable only by root |
+| `/var/lib/dast/backups` | Backups, readable only by root. Those of areas are files named `areas-...tar.gz`. |
 | `/var/log/dast/dast.log` | Every change made with administrator rights |
 | `~/.local/state/dast/dast.log` | Your own sessions |
 | `~/.local/state/dast/transfers` | History of your transfers: names, sizes and checksums |
@@ -158,6 +173,7 @@ make test-devices   # firmware and graphics drivers in VMs
 make test-storage   # disks, LVM and mirrors in VMs
 make test-docker    # containers, images and Compose in VMs
 make test-virt      # virtual machines inside VMs, and between two VMs
+make test-maintenance  # SSH port, Cockpit, messages, audit and backups in VMs
 ```
 
 The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`. `make test-desktops` needs 8 GB of free memory, downloads several GB more, and takes about an hour. `make test-virt` needs nested virtualization and 6 GB of free memory.
@@ -174,7 +190,6 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 9 | SSH port, Cockpit, security audit, wider backups, system logs |
 | 10 | Installation, signed updates, release |
 
 ## License

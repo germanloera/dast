@@ -19,6 +19,10 @@
 - brute force protection: forged log lines, crafted user names, exceptions, growing block times, lost firewall rules and restarts
 - Docker: a small Engine inside the test answers over a socket; hidden ways to system directories, values of variables in plans and errors, damaged settings, ranges in use, Compose files that ask for too much
 - virtual machines: definitions with unknown parts, the disk for cloud-init, password scrambling against a published example, ranges of addresses, what stands against a move, downloads from a server inside the test, harmful output on the console, cut at every place, and plans that are made twice while lists change their order and free memory moves
+- messages of the computer: every category from written samples, hidden passwords, control characters
+- Cockpit: the drop-in is written and read back, foreign and edited files
+- the security audit: each finding from written facts, and nothing that cannot be read counts as good
+- backups of areas: archives with links, `..`, other paths, devices, wrong sums, sizes and modes, a wrong bit at many places, content that grows without end; links in home directories that appear between the plan and the change; encryption with every kind of cut and change
 - desktops on a simulated computer with packages that depend on each other: installation, failure, defaults in all three login managers, a choice for one login, shutdown in between, removal down to the exact list of packages, profiles
 - the screens in both interfaces, from menu to finished change
 
@@ -159,6 +163,27 @@ The check for changed files skips places the system writes to by itself, such as
 | with Docker | Containers and machines reach the outside side by side, also after a restart; neither takes the addresses of the other |
 | move | From Debian to Ubuntu and back, through the screens: a missing network, a fault at the very end, content, UEFI settings and TPM. A TPM that the older system cannot read is refused before anything is sent. If the answer is lost after libvirt there has taken the machine, it is removed again. |
 
+### Cockpit and maintenance
+
+`make test-maintenance` uses one machine each with Debian 13 and Ubuntu 26.04. Other computers are played by network namespaces with their own addresses, and for the restore by a second machine.
+
+| Test | Shows that |
+|---|---|
+| messages, following | Every category shows its messages, filters work, planted passwords and control characters do not appear, following ends with Ctrl-C |
+| ssh port | Both ports answer, with UFW and firewalld, and a network that was closed stays closed. Sessions survive. Without a login from outside, or with one from this computer, the old port cannot be closed. An unconfirmed change returns |
+| ssh port after a restart, ssh socket, in the screens | The old port is back after a restart without confirmation; `ssh.socket` and `ssh.service` both work |
+| cockpit | During the whole installation the port is never open to others. Only chosen networks reach it. After the removal only its own settings are left |
+| cockpit and a firewall, cockpit without dast | Rules come and go with the networks; a Cockpit that somebody else installed is recognised, and open ones are reported |
+| audit | Every finding is caused and found; an ordinary user is told what was not checked |
+| audit of a computer in order | No false alarm |
+| backups of areas | Planted secrets are in no backup made without them, in no log and in no plan. `tar` unpacks the file. A full disk and a killed run leave nothing behind |
+| restoring areas | Twelve areas are changed and come back with content, owner and mode. Files that SSH or sudo refuse return at once; a port that nobody confirms returns by itself. A link that a user puts in the way reaches nothing |
+| restoring people | Accounts, groups and passwords return; a failure halfway leaves no trace |
+| restoring machines and projects | Definitions of libvirt and files of Compose; a killed restore; a full disk |
+| carrying a backup away | `age` opens what DAST encrypted, and the other way round. Copies on a USB stick (FAT), a full one, cut files, links and pipes |
+| restoring on another computer | From Debian to Ubuntu or back: accounts, SSH with its keys, settings of users. What does not fit is refused |
+| without systemd | Messages, audit, SSH port and restoring on Debian 13 with sysvinit |
+
 ## Not tested
 
 - **Real Wi-Fi adapters:** only simulated ones were used. Company logins (802.1X) can be used if NetworkManager has them stored, but that was not tried.
@@ -178,7 +203,7 @@ The check for changed files skips places the system writes to by itself, such as
 - **ARM64:** the program is built but has never been run.
 - **Linux Mint, LMDE, MX Linux, Debian testing and unstable:** only with file trees written by hand, not on running systems.
 - **Pop!_OS, elementary OS, Zorin OS, Kali Linux:** not at all.
-- **Without systemd:** only services and the brute force protection were tried on a running system, Debian 13 changed to sysvinit. MX Linux itself was not.
+- **Without systemd:** only services, the brute force protection, the SSH port, messages, the audit and backups were tried on a running system, Debian 13 changed to sysvinit. MX Linux itself was not.
 - **Attacks from very many addresses:** blocking single addresses only slows them down.
 - **File transfers to other servers:** only OpenSSH on Debian and Ubuntu was tried. BusyBox, network storage devices and Windows were not.
 - **Logins with one-time codes:** not supported.
@@ -190,7 +215,10 @@ The check for changed files skips places the system writes to by itself, such as
 - **Pantheon:** Debian and Ubuntu do not offer it, so it was never installed.
 - **LXDM, XDM, WDM, SLiM and greetd:** recognised and can be made the default, but not tried on a running system. DAST cannot set their default desktop.
 - **Desktops without systemd:** not tried.
-- **Cockpit:** the test machines do not have it.
+- **Cockpit in a browser:** its login page and its answer to a login were read with `curl`. Its pages were not used.
+- **Restoring networks:** only small changes to the files of cloud images, and never on another computer, because DAST refuses that. Settings of NetworkManager and firewalld were not restored in a machine.
+- **Restoring login screens and desktops:** the files were compared, without a desktop that uses them.
+- **The audit on a computer that was really attacked:** it looks at settings only.
 - **Windows as a guest:** the wizard chooses settings for it, but it was never installed.
 - **libvirt with one service for each part:** recognised in tests on a simulated computer only. Debian and Ubuntu use a single service.
 - **Installers of distributions:** machines were started from a small test CD and from a cloud image, not through a whole installation.

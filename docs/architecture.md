@@ -17,7 +17,7 @@
 | `internal/desktop`, `data/desktops` | Desktops and login managers: catalog, installation, defaults, starting once, removal, profiles |
 | `internal/users` | Users, groups, sudo rules, the root account |
 | `internal/services` | Services through systemd or init scripts |
-| `internal/sshd` | Rules of the SSH server, and who can log in with them |
+| `internal/sshd` | Rules and ports of the SSH server, and who can log in with them |
 | `internal/sshkeys` | The user's keys and `authorized_keys` |
 | `internal/remote` | SSH client: identity of servers, login, key deployment, saved servers |
 | `internal/transfer` | Copying files over SFTP or SCP: plan, copy, check, history |
@@ -27,6 +27,10 @@
 | `internal/storage` | Disks and what is on them, health, `/etc/fstab`, partitions, LVM, mirrors |
 | `internal/virt` | KVM, QEMU and libvirt through `virsh`: machines, disks, networks, pools, snapshots, backups, console, moving to another computer |
 | `internal/docker` | Docker Engine over its socket: containers, images, volumes, networks, settings, Compose, security check |
+| `internal/cockpit` | Cockpit: installation, where it listens, its settings |
+| `internal/audit` | The security audit: `gather.go` reads, `Judge` decides |
+| `internal/journal` | Messages of the computer, from the journal or from log files |
+| `internal/archive` | Backups of areas: collecting, the file format, comparing, restoring, encryption |
 | `internal/guard` | Brute force protection: the service and its operations |
 | `internal/authlog` | Successful logins from the journal or log files |
 | `internal/permissions` | The privileged helper and its client |
@@ -61,7 +65,7 @@ The plan of such a change has a time limit of 5 minutes. Before the change, the 
 A restart in that time is different for each kind:
 
 - **SSH rules** stay as they are.
-- **Network and firewall changes** return. The engine writes a systemd unit, `dast-return.service`, that runs before the network and the firewall start, restores the files and removes itself. Operations ask for this with `Restart` in their plan. `AtStart` does what the files alone cannot, such as correcting which services start. Without systemd this is not possible, and the plan says so.
+- **Changes of the network, the firewall and the SSH port, and restored areas** return. The engine writes a systemd unit, `dast-return.service`, that runs before the network and the firewall start, restores the files and removes itself. Operations ask for this with `Restart` in their plan. `AtStart` does what the files alone cannot, such as correcting which services start. Without systemd this is not possible, and the plan says so.
 
 ### Secrets
 
@@ -138,6 +142,8 @@ What such an operation sends (`Env.Output`) arrives in pieces, each after its le
 - The result is read back with `sshd -T`. If another file still decides a setting, the change is undone and that file is named.
 - DAST works out which administrators can log in before and after a change, and refuses rules that leave none.
 - The server is reloaded, not restarted, so open sessions stay.
+- **Ports** are in a file of their own, because the values of several files add up. On Ubuntu `ssh.socket` listens and reads the ports only when it starts, so there it is restarted; open sessions are processes of their own and stay.
+- **A port is closed only with proof:** a session that is open now over another port, matched with the login in the journal, and that comes from another computer. Addresses of this computer, its containers and its machines do not count.
 - Keys are handled with the rights of the user, without the helper. Private keys and passphrases are never shown or logged.
 - A server with an unknown key is trusted only after its fingerprint was confirmed. A changed key stops the connection. There is no option to skip this.
 
@@ -201,6 +207,30 @@ DAST runs `virsh -c qemu:///system` with exact arguments and English output, and
 - **Passwords:** that of a screen goes to libvirt only through standard input. The machine's definition then has no backup in DAST, and the plan says so. The password for cloud-init is scrambled in the interface, before anything leaves it. The small disk with it can only be read by root and QEMU; DAST offers to remove it after the first start.
 - **The console** runs `virsh console` on a terminal pair of its own in the helper. The interface passes keys on and filters what comes back: colours and cursor movements stay; titles, the clipboard, mouse modes and questions that the terminal would answer are left out. Keys are passed on only after the helper has said that it is ready, because sudo may ask for a password before. Afterwards the terminal is put back.
 - **Moving to another computer:** the helper reads definition, disks, UEFI settings and TPM, and sends them through its output. The interface, which holds the SSH connection, passes them to small scripts on the other side. First DAST compares processor, mainboard, firmware, memory, space, networks, names and addresses there. Each file is written under a new name, compared by SHA-256, and only then is the machine defined. After a fault everything that was sent is removed. The machine here is only read.
+
+## Cockpit
+
+- **The limit comes first.** The socket of Cockpit starts with its package and listens on all addresses. DAST writes a drop-in for it before the package is installed, with `ListenStream`, `IPAddressDeny=any` and one `IPAddressAllow` for each network. systemd enforces this also without a firewall.
+- **The drop-in is read back strictly.** If somebody edited it, DAST says so and does not guess.
+- **The firewall** gets a rule only for the chosen networks, and loses it with them.
+- **The package installs more than a web page.** On Ubuntu its dependencies can put administrators into the group `libvirt`; DAST takes them out again.
+
+## Security audit
+
+`Judge` is a function of what was read, without access to the system, so every finding has a test. Each area has a state: findings, nothing found, partly checked or not checked. If something cannot be read, its area never counts as good. The same report is shown in the screens, as text and as JSON. The audit offers no repair of its own: a finding leads to the module that shows a plan.
+
+## Backups of areas
+
+A backup is an ordinary `.tar.gz`: `manifest.json` first, then each file under `files/`, and under `data/` what does not come from a file, such as accounts and definitions of libvirt.
+
+- **Archives are hostile input.** `Read` accepts only what the manifest lists, and the manifest only paths that belong to an area. Links may lead only to places of the same area. Names, sizes, modes, duplicates, checksums and the end of the file are checked before anything else happens, and nothing is ever unpacked by name.
+- **Complete or not there.** A new backup is written under another name, read back, and then renamed. What an interrupted run left is removed by the next one.
+- **Secrets** are found by path and by content, and left out unless wanted. It is better to leave out one file too many.
+- **One area at a time.** `areas` describes each one: its files, what checks them, what makes programs use them, and whether the change must return by itself. `compare` finds the differences, and the plan is made from the same result.
+- **The content that was checked is the content that is written.** It stays in memory from the plan to the change, and its checksum is part of the plan.
+- **Homes belong to their users,** who can put a link in the way at any moment. Everything there goes through `os.Root`, which cannot leave the directory, is compared with the plan once more, and belongs to that user afterwards. The engine makes no backup of such files. The operation saves the whole area first, as another backup.
+- **Accounts** that are missing are created with `useradd`; those that exist are never changed. Numbers of the system are never given out.
+- **Encryption** is the format of the program age, version 1, with a passphrase: scrypt, HKDF, HMAC-SHA-256 and ChaCha20-Poly1305, from `golang.org/x/crypto` and Go itself. Files that would need too much memory to open are refused.
 
 ## File transfers
 

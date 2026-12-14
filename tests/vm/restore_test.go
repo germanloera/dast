@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -361,4 +362,55 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 	x.page("Press Enter to go back: ")
 	x.stop()
 	m.gives("stat -c '%a %U' /home/alice/dast-*.tar.gz.age", "600 alice")
+}
+
+// upkeepElsewhere restores on another computer with another distribution.
+func upkeepElsewhere(m *machine) {
+	m.sh("root", `groupadd -g 4321 club; useradd -m -u 4322 -G club -s /bin/bash carol; printf 'carol:planted-Login-7\n' | chpasswd
+mkdir -p /etc/dast/patterns; echo '# one' > /etc/dast/patterns/one.yml; echo 'LoginGraceTime 33' > /etc/ssh/sshd_config.d/10-x.conf
+install -d -o carol -g carol /home/carol/.config; echo '[x]' > /home/carol/.config/kwinrc; chown carol /home/carol/.config/kwinrc`)
+	id := m.saveAreas(archive.CreateParams{Areas: allAreas()[:8], Secrets: true})
+	desk := m.saveAreas(archive.CreateParams{Areas: []string{"sessions"}})
+	const pass = "planted words for a file"
+	m.want(archive.ExportID, archive.ExportParams{ID: id, To: "/root/a.tar.gz.age", Passphrase: pass}, operation.Done)
+	m.want(archive.ExportID, archive.ExportParams{ID: desk, To: "/root/b.tar.gz"}, operation.Done)
+
+	img := images[0]
+	if m.debian() {
+		img = images[1]
+	}
+	n := boot(m.t, img, "-m", "1024")
+	n.copy(m.dast(), "/usr/local/bin/dast", "755")
+	for _, f := range []string{"/root/a.tar.gz.age", "/root/b.tar.gz"} {
+		b, err := base64.StdEncoding.DecodeString(m.sh("root", "base64 -w0 "+f))
+		l := filepath.Join(m.t.TempDir(), "file")
+		if err == nil {
+			err = os.WriteFile(l, b, 0o600)
+		}
+		if err != nil {
+			m.t.Fatal(err)
+		}
+		n.copy(l, f, "600")
+	}
+	n.want(archive.ImportID, archive.ImportParams{Path: "/root/a.tar.gz.age", Passphrase: pass}, operation.Done)
+	n.want(archive.ImportID, archive.ImportParams{Path: "/root/b.tar.gz"}, operation.Done)
+	if l := ask[[]archive.Info](n, archive.ListID, struct{}{}); len(l) != 2 || !l[0].Other || !l[1].Other {
+		n.t.Errorf("%+v", l)
+	}
+	n.refused(archive.RestoreID, archive.RestoreParams{ID: id, Area: "apt"}, "does not fit")
+	n.refused(archive.RestoreID, archive.RestoreParams{ID: id, Area: "network"}, "does not fit another one")
+	// Her settings wait until she is there.
+	if _, r := n.plan(archive.RestoreID, archive.RestoreParams{ID: desk, Area: "sessions"}); r.Plan == nil || len(r.Plan.Files) > 0 {
+		n.t.Errorf("%+v", r)
+	}
+	for _, a := range []string{"profiles", "users", "ssh"} {
+		n.want(archive.RestoreID, archive.RestoreParams{ID: id, Area: a}, operation.Done)
+	}
+	n.keep()
+	n.want(archive.RestoreID, archive.RestoreParams{ID: desk, Area: "sessions"}, operation.Done)
+	n.gives("cat /etc/dast/patterns/one.yml; sshd -T | grep logingracetime; id -u carol; id -nG carol; stat -c %U /home/carol/.config/kwinrc; cat /home/carol/.config/kwinrc", "# one\nlogingracetime 33\n4322\ncarol club\ncarol\n[x]")
+	keys := "cat /etc/ssh/ssh_host_*; getent shadow carol | cut -d: -f2"
+	if m.sh("root", keys) != n.sh("root", keys) {
+		n.t.Error("the host keys or the password are not the same")
+	}
 }

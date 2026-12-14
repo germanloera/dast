@@ -339,7 +339,7 @@ func saved(env *operation.Env) (out []Saved, err error) {
 		return nil, err
 	}
 	for _, a := range areas {
-		if a.Damaged == "" && !a.Other {
+		if a.Damaged == "" && !a.Other && !strings.HasPrefix(a.Reason, "before restoring ") {
 			out = append(out, Saved{a.Created, strings.Join(a.Areas, ", ")})
 		}
 	}

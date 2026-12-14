@@ -33,6 +33,30 @@ chmod 644 /etc/fstab
 
 The manifest stores the mode as a decimal number: 420 is 0644, 416 is 0640, 384 is 0600. On a rescue system, mount the disk first and put its mount point in front of the paths.
 
+## Restore an area of the configuration without DAST
+
+Backups of areas are the files `areas-ID.tar.gz` in `/var/lib/dast/backups`. `tar` opens them. As root, with the SSH server as example:
+
+```sh
+mkdir /root/old && cd /root/old
+tar -xpzf /var/lib/dast/backups/areas-ID.tar.gz
+less manifest.json                       # what is in it, and what was left out
+diff -r files/etc/ssh /etc/ssh
+cp -p files/etc/ssh/sshd_config /etc/ssh/
+sshd -t && systemctl reload ssh
+```
+
+Never unpack such a file directly over `/`. If you got it from somebody else, look at the files first.
+
+- A copy that ends in `.age` is encrypted: `age -d FILE.tar.gz.age > FILE.tar.gz` asks for the passphrase. Without the passphrase there is no way in.
+- `data/users.json` lists the accounts, for `groupadd` and `useradd`.
+- `data/net`, `data/pool` and `data/machine` hold definitions: `virsh -c qemu:///system net-define`, `pool-define` or `define` with the name of the file.
+- `data/disks.json` says only where the backups of whole machines were.
+
+## Restoring an area was interrupted
+
+What can lock you out returns by itself after 5 minutes, or when the computer restarts. For other areas, open **Backup & Restore**, **Show and restore backups**, and restore the entry "before archive.restore". Files in home directories, projects of Docker Compose and definitions of libvirt are in **Backups of areas**, in the entry "before restoring ...".
+
 ## An installation was interrupted
 
 Open **Software & Packages** and choose **Repair**. By hand, as root:
@@ -71,6 +95,34 @@ After that, log in at the computer itself or through your provider's console, an
 mv /etc/ssh/sshd_config.d/00-dast.conf /root/
 sshd -t && systemctl reload ssh
 ```
+
+## SSH does not answer after its port was changed
+
+An unconfirmed change returns by itself after 5 minutes, and when the computer restarts. DAST keeps the old port open until you close it, so try both: `ssh -p PORT NAME@COMPUTER`.
+
+If you closed the old port and cannot reach the new one, something between the computers may block it, such as a router or the firewall of a provider. Log in at the computer itself and go back to port 22 as root:
+
+```sh
+rm -f /etc/ssh/sshd_config.d/00-dast-port.conf /etc/systemd/system/ssh.socket.d/00-dast-port.conf
+systemctl daemon-reload
+sshd -t
+systemctl restart ssh.socket 2>/dev/null || systemctl restart ssh    # the first on Ubuntu
+ufw allow 22/tcp                                                     # or: firewall-cmd --add-port=22/tcp
+```
+
+## Cockpit cannot be reached, or too many can reach it
+
+Open **Cockpit** and look at **Who can connect**. Cockpit that DAST installed answers only this computer until you name networks. From elsewhere, use `ssh -L 9090:localhost:9090 NAME@COMPUTER` and open `https://localhost:9090`.
+
+By hand, as root:
+
+```sh
+systemctl disable --now cockpit.socket                       # off
+cat /etc/systemd/system/cockpit.socket.d/90-dast.conf        # the limits
+systemctl status cockpit.socket                              # why it does not start
+```
+
+Without that file Cockpit listens on all addresses. Switch it off before you delete the file.
 
 ## The network does not work after a change
 
