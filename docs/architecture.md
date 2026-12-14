@@ -225,7 +225,7 @@ A backup is an ordinary `.tar.gz`: `manifest.json` first, then each file under `
 
 - **Archives are hostile input.** `Read` accepts only what the manifest lists, and the manifest only paths that belong to an area. Links may lead only to places of the same area. Names, sizes, modes, duplicates, checksums and the end of the file are checked before anything else happens, and nothing is ever unpacked by name.
 - **Complete or not there.** A new backup is written under another name, read back, and then renamed. What an interrupted run left is removed by the next one.
-- **Secrets** are found by path and by content, and left out unless wanted. It is better to leave out one file too many.
+- **Secrets** are found by path and by content (`secrets.go`), and left out unless wanted. No pattern knows every secret, so it is better to leave out one file too many: a Wi-Fi or WireGuard section counts as secret even if no key is recognised in it.
 - **One area at a time.** `areas` describes each one: its files, what checks them, what makes programs use them, and whether the change must return by itself. `compare` finds the differences, and the plan is made from the same result.
 - **The content that was checked is the content that is written.** It stays in memory from the plan to the change, and its checksum is part of the plan.
 - **Homes belong to their users,** who can put a link in the way at any moment. Everything there goes through `os.Root`, which cannot leave the directory, is compared with the plan once more, and belongs to that user afterwards. The engine makes no backup of such files. The operation saves the whole area first, as another backup.

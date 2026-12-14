@@ -17,7 +17,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/germanloera/dast/internal/backup"
 	"github.com/germanloera/dast/internal/cockpit"
 	"github.com/germanloera/dast/internal/fsx"
 	"github.com/germanloera/dast/internal/operation"
@@ -150,26 +149,6 @@ func (a *Area) leads(p, target string) bool {
 	return !user && (anyOf(a.files, target) || anyOf(a.links, target))
 }
 
-// hidden finds contents that nobody should read by accident. It is better to
-// leave out one file too many.
-var hidden = []*regexp.Regexp{
-	regexp.MustCompile(`(?im)^\s*(?:-\s+|export\s+|<)?["']?[\w./-]*(?:passw(?:or)?d|passphrase|secret|psk|token|private[-_]?key|api[-_]?key|access[-_]?key|wep-key[0-9]?|credentials?)["']?\s*[:=]\s*["']?[^\s"'#]`),
-	regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY`),
-	regexp.MustCompile(`://[^/\s:@"']+:[^@/\s"']+@`),
-	regexp.MustCompile(`(?i)\bpasswd=['"]`),
-}
-
-func (a *Area) isSecret(p string, b []byte) bool {
-	if anyOf(a.secret, p) {
-		return true
-	}
-	// These are known by name, except where the content decides.
-	if backup.Sensitive(p) && !match("/etc/netplan/*", p) && !match("/etc/NetworkManager/system-connections/*", p) && !match("/etc/wpa_supplicant/*", p) {
-		return true
-	}
-	return slices.ContainsFunc(hidden, func(r *regexp.Regexp) bool { return r.Match(b) })
-}
-
 // --- collecting
 
 type collector struct {
@@ -248,6 +227,10 @@ func (c *collector) area(ctx context.Context, a *Area) error {
 		p.Notes = append(p.Notes, notes...)
 		for n, b := range m {
 			e := Entry{Area: a.ID, Path: n, Kind: Data, Mode: 0o600, Size: int64(len(b)), SHA256: sum(b), Secret: c.secrets}
+			if !c.secrets && n != "users.json" && recognised(string(b)) {
+				p.Left = append(p.Left, n)
+				continue
+			}
 			if !a.holds(n) {
 				p.Notes = append(p.Notes, clean(n)+" has a name that cannot be saved")
 				continue

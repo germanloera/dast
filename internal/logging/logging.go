@@ -34,6 +34,13 @@ const rotateAt = 5 << 20
 
 const redacted = "[REDACTED]"
 
+// SecretNames matches names of settings that hold a secret. Backups and the
+// messages of other programs are searched for them too.
+const SecretNames = `(?:passw(?:or)?d|passphrase|secret|token|psk|(?:pre[-_]?shared|private|secret|access|api|auth|encryption|signing|session|master|shared)[-_]?key(?:[-_]?base)?|wep[-_]?key[-_]?[0-9]*)(?:[-_]?(?:hash(?:ed)?|base64|value))?`
+
+// KnownTokens matches tokens and keys that show by their form what they are.
+var KnownTokens = regexp.MustCompile(`\b(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AGE-SECRET-KEY-1[A-Z0-9]{20,})`)
+
 var (
 	secretKey = regexp.MustCompile(`(?i)(pass(word|wd|phrase)?|secret|token|psk|credential|private[_-]?key|api[_-]?key|authorization|hash)$`)
 	patterns  = []struct {

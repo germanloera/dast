@@ -35,11 +35,14 @@ func areaFile(id string) string { return "/var/lib/dast/backups/areas-" + id + "
 // over the input, so that no command line or log has it.
 func (m *machine) plantSecrets() {
 	m.sh("root", `umask 077; w='`+planted+`'
-mkdir -p /etc/apt/auth.conf.d /etc/NetworkManager/system-connections /etc/docker/certs.d/r /etc/cockpit/ws-certs.d /etc/netplan /etc/wpa_supplicant /etc/security /etc/sudoers.d
+mkdir -p /etc/systemd/network /etc/apt/auth.conf.d /etc/NetworkManager/system-connections /etc/docker/certs.d/r /etc/cockpit/ws-certs.d /etc/netplan /etc/wpa_supplicant /etc/security /etc/sudoers.d
 echo "machine example.com login a password $w" > /etc/apt/auth.conf.d/x.conf
 printf '[connection]\nid=w\n[wifi-security]\npsk=%s\n' $w > /etc/NetworkManager/system-connections/w.nmconnection
 printf 'network:\n  version: 2\n  wifis:\n    wlan9:\n      optional: true\n      access-points:\n        x:\n          password: "%s"\n' $w > /etc/netplan/90-w.yaml
 printf 'network={\n ssid="x"\n psk="%s"\n}\n' $w > /etc/wpa_supplicant/w.conf
+printf '[NetDev]\nName=wg9\nKind=wireguard\n[WireGuardPeer]\nPresharedKey=%s\n' $w > /etc/systemd/network/99-wg9.netdev
+printf 'network:\n  version: 2\n  tunnels:\n    wg9:\n      mode: wireguard\n      key: %s\n' $w > /etc/netplan/91-wg.yaml
+printf '{"auths":{"r":{"auth":"%s"}}}' $w > /etc/docker/config.json; echo "password_hash = $w" > /etc/security/x.conf
 echo "$w" > /etc/docker/certs.d/r/client.key; echo "$w" > /etc/cockpit/ws-certs.d/9.key; echo "$w" > /etc/security/opasswd
 echo "# a key: $w" >> /etc/ssh/ssh_host_ed25519_key.tmp; mv /etc/ssh/ssh_host_ed25519_key.tmp /etc/ssh/ssh_host_test_key
 printf '%s\n' "bob:$w" | chpasswd`)
@@ -47,9 +50,14 @@ printf '%s\n' "bob:$w" | chpasswd`)
 
 // upkeepAreas makes backups and looks into them.
 func upkeepAreas(m *machine) {
+	// Searching too eagerly would leave out what a person needs.
+	if text, _ := m.planText(archive.CreateID, archive.CreateParams{Areas: allAreas()}); strings.Contains(strings.ReplaceAll(text, "SSH server: left out, because", ""), "left out, because they hold secrets") {
+		m.t.Errorf("left out on a fresh computer: %s", text)
+	}
 	m.plantSecrets()
 	m.sh("root", "mkdir -p /home/alice/.config; printf '[x]\\n' > /home/alice/.config/kwinrc; ln -s /etc/shadow /home/alice/.config/kdeglobals; chown -R -h alice:alice /home/alice/.config")
 	text, _ := m.planText(archive.CreateID, archive.CreateParams{Areas: allAreas()})
+	m.contains(text, "/etc/systemd/network/99-wg9.netdev", "/etc/netplan/91-wg.yaml", "/etc/docker/config.json", "/etc/security/x.conf")
 	m.contains(text, "left out, because they hold secrets", "/etc/netplan/90-w.yaml", "/etc/ssh/ssh_host_test_key", "/etc/apt/auth.conf.d/x.conf", "kdeglobals is a link", "Docker is not installed", "libvirt is not installed")
 	if strings.Contains(text, planted) {
 		m.t.Error("the plan shows a secret")

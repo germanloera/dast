@@ -341,3 +341,62 @@ func TestComposeFile(t *testing.T) {
 		}
 	}
 }
+
+func TestHiddenInFiles(t *testing.T) {
+	const key = "cGxhbnRlZCBrZXkgZm9yIGEgdGVzdCBvbmx5IDAwMDA="
+	for _, x := range []struct {
+		area, path, text string
+		want             bool
+	}{
+		{"network", "/etc/systemd/network/wg0.netdev", "[WireGuardPeer]\nPresharedKey=" + key, true},
+		{"network", "/etc/systemd/network/wg0.netdev", "PresharedKey=" + key, true},
+		{"network", "/etc/systemd/network/wg0.netdev", "[NetDev]\nName=wg0\nKind=wireguard\n", true},
+		{"network", "/etc/systemd/network/wg0.key", key + "\n", true},
+		{"network", "/etc/systemd/network/x.netdev", "[MACsecTransmitAssociation]\nKey=00", true},
+		{"network", "/etc/systemd/network/lan.network", "[Match]\nName=lan0\n[Network]\nDHCP=yes\n", false},
+		{"network", "/etc/NetworkManager/system-connections/x", "[wireguard-peer.x]\npreshared-key=" + key, true},
+		{"network", "/etc/NetworkManager/system-connections/x", "[gsm]\npin=4711", true},
+		{"network", "/etc/NetworkManager/system-connections/x", "[wifi-security]\nwep-key0=abc", true},
+		{"network", "/etc/NetworkManager/system-connections/x", "wep-key-0=abc", true},
+		{"network", "/etc/NetworkManager/system-connections/x", "[wifi]\nssid=open\n", true},
+		{"network", "/etc/NetworkManager/system-connections/x", "[vpn-secrets]\nXauth password=abc", true},
+		{"network", "/etc/NetworkManager/system-connections/x", "[connection]\nid=lan\ntype=ethernet\n[ipv4]\nmethod=auto\n", false},
+		{"network", "/etc/netplan/w.yaml", "network:\n  tunnels:\n    wg0:\n      key: " + key, true},
+		{"network", "/etc/netplan/w.yaml", "      keys:\n        private: " + key, true},
+		{"network", "/etc/netplan/w.yaml", "        shared: " + key, true},
+		{"network", "/etc/netplan/w.yaml", "network: {wifis: {w: {access-points: {open: {}}}}}", true},
+		{"network", "/etc/netplan/w.yaml", "      mode: wireguard", true},
+		{"network", "/etc/netplan/w.yaml", "network:\n  ethernets:\n    lan0:\n      dhcp4: true\n      match: {macaddress: \"52:54:00:12:34:56\"}\n", false},
+		{"network", "/etc/wpa_supplicant/w.conf", "network={\n ssid=\"x\"\n wep_key0=00\n}", true},
+		{"network", "/etc/network/interfaces", "iface w inet dhcp\n  wpa-psk abc", true},
+		{"network", "/etc/network/interfaces", "iface w inet dhcp\n  wireless-key1 s:abc", true},
+		{"network", "/etc/network/interfaces", "auto lan0\niface lan0 inet dhcp\n", false},
+		{"docker", "/etc/docker/config.json", `{"auths":{"r":{"auth":"dXNlcjpwYXNz"}}}`, true},
+		{"docker", "/etc/docker/config.json", `{"auths":{"r":{"identitytoken":"abc"}}}`, true},
+		{"docker", "/etc/containerd/config.toml", "  auth = \"dXNlcjpwYXNz\"", true},
+		{"docker", "/etc/docker/daemon.json", `{"log-driver":"json-file","registry-mirrors":["https://r.example.com"]}`, false},
+		{"compose", "/srv/a/compose.yaml", `    environment: {"DB_PASSWORD": "x"}`, true},
+		{"compose", "/srv/a/compose.yaml", "    command: redis-server --requirepass x", true},
+		{"compose", "/srv/a/compose.yaml", `    command: ["x", "--api-token", "y"]`, true},
+		{"compose", "/srv/a/compose.yaml", "    - admin:$$apr1$$abcdefgh$$0123456789", true},
+		{"compose", "/srv/a/compose.yaml", "      POSTGRES_PASSWORD_FILE: /run/secrets/db\nsecrets:\n  db:\n    file: ./db\n", false},
+		{"policies", "/etc/security/x.conf", "password_hash = abc", true},
+		{"policies", "/etc/security/x.conf", "HashedPassword=abc", true},
+		{"policies", "/etc/pam.d/x", "auth required pam_ldap.so bindpw abc", true},
+		{"policies", "/etc/sudoers.d/90-cloud", "ana ALL=(ALL) NOPASSWD:ALL\n%x ALL=PASSWD: /bin/true\nDefaults passwd_tries=3\n", false},
+		{"policies", "/etc/pam.d/common-password", "password\t[success=1 default=ignore]\tpam_unix.so obscure use_authtok yescrypt\n", false},
+		{"apt", "/etc/apt/apt.conf.d/9", "Acquire::https::Password \"abc\";", true},
+		{"apt", "/etc/apt/preferences.d/x", "Package: *\nPin: release a=stable\nPin-Priority: 500\n", false},
+		{"mounts", "/etc/fstab", "//s/x /mnt cifs user=a,password=abc 0 0", true},
+		{"mounts", "/etc/fstab", "//s/x /mnt cifs user=a,pass=abc 0 0", true},
+		{"mounts", "/etc/fstab", "UUID=1 / ext4 defaults,errors=remount-ro 0 1\n", false},
+		{"libvirt", "/etc/libvirt/qemu.conf", "vnc_password = \"abc\"", true},
+		{"libvirt", "/etc/libvirt/qemu.conf", "#vnc_password = \"XYZ\"\nuser = \"root\"\n", false},
+		{"sessions", "/home/ann/.config/hypr/x.conf", "env = MY_API_KEY,abc", true},
+		{"sessions", "/home/ann/.config/sway/config", "exec x --token abc", true},
+	} {
+		if got := find(x.area).isSecret(x.path, []byte(x.text)); got != x.want {
+			t.Errorf("%s %q: %v", x.path, x.text, got)
+		}
+	}
+}

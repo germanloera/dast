@@ -28,8 +28,11 @@ var (
 		{regexp.MustCompile(`(?i)\b((?:pass(?:word|phrase|wd)?|secret|token)\s+(?:is|was|set to)\s*:?\s+)("[^"]*"|'[^']*'|\S+)`), "${1}" + hidden},
 		{regexp.MustCompile(`(?i)\b(set-cookie|cookie|proxy-authorization|x-api-key|x-auth-token)(["']?\s*[:=]\s*).*`), "${1}${2}" + hidden},
 		{regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?(?:basic|digest|negotiate)\s+)[^\s"']+`), "${1}" + hidden},
-		{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?`), hidden},
-		{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|AGE-SECRET-KEY-1[A-Z0-9]{20,})`), hidden},
+		{logging.KnownTokens, hidden},
+		{regexp.MustCompile(`(?i)(` + logging.SecretNames + `["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)`), "${1}" + hidden},
+		{regexp.MustCompile(`(?i)(\bauth["']?\s*[=:]\s*["'])[a-z0-9+/]{8,}={0,2}`), "${1}" + hidden},
+		{regexp.MustCompile(`(?i)(\b(?:sim-?)?pin["']?\s*[=:]\s*["']?)[0-9]{4,8}\b`), "${1}" + hidden},
+		{regexp.MustCompile(`\$(?:2x|md5|sha1|apr1|scrypt|argon2[a-z]*)\$[^\s:]+`), hidden},
 	}
 
 	keyBegin = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY`)

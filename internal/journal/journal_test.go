@@ -78,6 +78,8 @@ func TestMask(t *testing.T) {
 		"password=" + planted,
 		"https://user:" + planted + "@example.com/",
 		"jwt eyJhbGciOiJIUzI1NiJ9.eyJ" + planted + ".c2ln" + planted,
+		"PresharedKey=" + planted, "preshared-key=" + planted, "private-key: " + planted, "wep-key0=" + planted, "wep_key1=" + planted,
+		`"identitytoken":"` + planted + `"`, `"auth": "` + planted + `"`, "password_hash=" + planted, "HashedPassword=" + planted, "$apr1$" + planted + "$x",
 		"key AKIAABCDEFGHIJKLMNOP and ghp_" + planted + planted,
 	} {
 		if got := Mask(s); strings.Contains(got, planted) || strings.Contains(got, "AKIAABCD") {
@@ -88,11 +90,18 @@ func TestMask(t *testing.T) {
 		"Accepted password for ana from 192.0.2.1 port 4711 ssh2",
 		"Failed password for invalid user root from 192.0.2.1 port 22 ssh2",
 		"Started Password reset service.",
+		"pam_unix(sudo:auth): authentication failure; user=ana", "gpio: pin=12 configured",
 		"sha256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
 	} {
 		if got := Mask(s); got != s {
 			t.Errorf("changed harmless text %q -> %q", s, got)
 		}
+	}
+}
+
+func TestMaskPin(t *testing.T) {
+	if got := Mask("gsm: pin=4711 sent"); strings.Contains(got, "4711") {
+		t.Error(got)
 	}
 }
 

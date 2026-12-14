@@ -321,7 +321,7 @@ func (r *restore) definitions(ctx context.Context, env *operation.Env, c *Compar
 			}
 			lines := textDiff(shown, d.xml)
 			for i, s := range lines {
-				if strings.Contains(s, "passwd=") {
+				if strings.Contains(s, "passwd=") || recognised(s) {
 					lines[i] = s[:2] + "a line with a password is not shown"
 				}
 			}
