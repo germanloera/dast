@@ -25,6 +25,7 @@
 | `internal/firewall` | Rules of UFW and firewalld, who can reach which port, and who made the rules in the kernel |
 | `internal/hardware`, `data/hardware` | Devices, drivers and firmware; the NVIDIA driver and its check at the start; keys for Secure Boot. The tables say which package has which file. |
 | `internal/storage` | Disks and what is on them, health, `/etc/fstab`, partitions, LVM, mirrors |
+| `internal/virt` | KVM, QEMU and libvirt through `virsh`: machines, disks, networks, pools, snapshots, backups, console, moving to another computer |
 | `internal/docker` | Docker Engine over its socket: containers, images, volumes, networks, settings, Compose, security check |
 | `internal/guard` | Brute force protection: the service and its operations |
 | `internal/authlog` | Successful logins from the journal or log files |
@@ -106,6 +107,8 @@ Someone who can already run programs as you can replace your copy of DAST, as wi
 
 Messages of containers can be followed as they come. Such an operation implements `Endless` and must be read-only. Its helper is started as `__helper follow`, reads one line as its request, and runs only as long as its input stays open. DAST closes the input at Ctrl-C, and the system closes it when DAST ends in any other way, so no helper stays behind. Signals alone would not do, because `sudo` may hold them back.
 
+What such an operation sends (`Env.Output`) arrives in pieces, each after its length in four bytes. The length zero ends them, and the usual answer follows. An operation that also implements `Streamer` gets everything after the first line as `Env.Input`. The serial console of a machine uses both directions; moving a machine uses only the output.
+
 ## File safety
 
 - Files are replaced atomically and keep owner, mode, ACLs and other attributes.
@@ -183,6 +186,21 @@ DAST talks to the Docker Engine over `/run/docker.sock` with Go's own HTTP clien
 - **Compose:** `docker compose config` reads the files, and DAST judges the result: every setting that opens the computer, and every one it does not know, is a point that has to be confirmed. `--dry-run` shows what would happen. Compose may neither build nor download during the start. Afterwards DAST compares the real containers with the plan and stops those that can do more.
 - **Values of variables** go only into the request to Docker. Error texts and the output of Compose pass a filter that knows all values. In debug mode Docker writes requests into the journal, so DAST then refuses to pass any.
 - **The security check** (`audit.go`) is a function of what was read, without access to the system.
+
+## Virtualization
+
+DAST runs `virsh -c qemu:///system` with exact arguments and English output, and reads XML, never tables. Definitions go to it through standard input. The language bindings of libvirt would need a C library and end the single static file.
+
+- **Looking starts nothing.** libvirt is started by its socket and ends by itself. The first screen then reads its files. Only when you open something that needs an answer does DAST ask it. One service for everything and one for each part are both known.
+- **Definitions of others stay.** DAST reads the stored definition as a tree, changes its own part, and keeps everything else, also what it does not know. It compares the definition with the one from the plan before it writes, and afterwards asks libvirt whether everything wanted is there. What libvirt adds by itself is not a deviation. What moves by itself, such as free memory and the use of disks, is not part of a plan, because a plan that changes could never be confirmed. Lists are sorted for the same reason.
+- **Steps with a way back.** Each change is a list of steps, and most have one that undoes them. After a fault they are undone in reverse order. A step removes only what this run made: files are compared by their inode, machines by their UUID.
+- **Disks in use:** before a disk is deleted, moved or given to a machine, DAST looks for it in all machines, their snapshots, those of single users, and all files that they are based on, by path and by inode. If one of these cannot be read, no disk counts as unused. The format of a disk is never guessed from its content, because the system inside could write something that looks like another format and leads to a file of this computer.
+- **Addresses:** a new network is compared with links, routes, DNS servers, SSH connections, Docker networks and libvirt networks, also those that are switched off. Docker Management does the same in the other direction.
+- **Bridges** are made in Network Management, with its trial and automatic return. Here machines can only join them.
+- **UEFI settings** are kept in qcow2, because snapshots of running machines need that. Snapshots are always inside the disks: those in separate files did not work reliably in all versions, so DAST shows them and does not touch them.
+- **Passwords:** that of a screen goes to libvirt only through standard input. The machine's definition then has no backup in DAST, and the plan says so. The password for cloud-init is scrambled in the interface, before anything leaves it. The small disk with it can only be read by root and QEMU; DAST offers to remove it after the first start.
+- **The console** runs `virsh console` on a terminal pair of its own in the helper. The interface passes keys on and filters what comes back: colours and cursor movements stay; titles, the clipboard, mouse modes and questions that the terminal would answer are left out. Keys are passed on only after the helper has said that it is ready, because sudo may ask for a password before. Afterwards the terminal is put back.
+- **Moving to another computer:** the helper reads definition, disks, UEFI settings and TPM, and sends them through its output. The interface, which holds the SSH connection, passes them to small scripts on the other side. First DAST compares processor, mainboard, firmware, memory, space, networks, names and addresses there. Each file is written under a new name, compared by SHA-256, and only then is the machine defined. After a fault everything that was sent is removed. The machine here is only read.
 
 ## File transfers
 
