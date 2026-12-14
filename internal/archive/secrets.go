@@ -14,7 +14,8 @@ import (
 const value = `["']?\s*(?:=[ \t]*|:\s*)["']?(?:[^\s"'#$]|\$[^\s(])`
 
 // hidden finds contents that nobody should read by accident. It cannot know
-// every secret, so it is better to leave out one file too many.
+// every secret, so it is better to leave out one file too many. Each of these
+// needs one of the words below.
 var hidden = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:` + logging.SecretNames + `|credentials?)` + value),
 	regexp.MustCompile(`(?im)(?:^|[^a-z0-9])(?:pass|passcode|pwd)` + value),
@@ -26,6 +27,34 @@ var hidden = []*regexp.Regexp{
 	regexp.MustCompile(`(?im)^\s*envd?\s*=\s*\w*` + logging.SecretNames + `\s*,\s*\S`),
 	// logins to registries
 	regexp.MustCompile(`(?im)(?:^|[^\w-])auth["']?[ \t]*[:=][ \t]*(?:["'][^"'\s]{8,}["']|[a-z0-9+/]{8,}={0,2}(?:[\s,}]|$))`),
+}
+
+// words are in all names of hidden. Only the lines near them are searched with
+// it, since that takes most of a second for each megabyte.
+var words = []string{"pass", "pwd", "secret", "token", "psk", "key", "credential", "auth", "bindpw"}
+
+// near keeps the lines with such a word, and three lines with text after each.
+func near(s string) string {
+	var b strings.Builder
+	b.WriteByte('\n')
+	n := 0
+	for l := range strings.Lines(s) {
+		low := strings.ToLower(l)
+		if slices.ContainsFunc(words, func(w string) bool { return strings.Contains(low, w) }) {
+			n = 4
+		}
+		if n > 0 {
+			b.WriteString(l)
+			if strings.TrimSpace(l) != "" {
+				n--
+			}
+		}
+	}
+	return b.String()
+}
+
+// shaped finds secrets by their form.
+var shaped = []*regexp.Regexp{
 	regexp.MustCompile(`://[^/\s:@"']*:[^@/\s"']+@`),
 	// hashes of passwords; Compose doubles the dollar sign
 	regexp.MustCompile(`(?i)\$(?:\$)?(?:1|2[abxy]?|5|6|7|y|gy|md5|sha1|apr1|scrypt|argon2\w*)\$[./a-z0-9,=$+-]{8,}`),
@@ -63,7 +92,10 @@ func recognised(s string, rules ...*regexp.Regexp) bool {
 		return strings.HasPrefix(l, "#") || strings.HasPrefix(l, ";")
 	})
 	s = strings.Join(l, "\n")
-	return slices.ContainsFunc(append(rules, hidden...), func(r *regexp.Regexp) bool { return r.MatchString(s) })
+	in := func(s string) func(*regexp.Regexp) bool {
+		return func(r *regexp.Regexp) bool { return r.MatchString(s) }
+	}
+	return slices.ContainsFunc(rules, in(s)) || slices.ContainsFunc(shaped, in(s)) || slices.ContainsFunc(hidden, in(near(s)))
 }
 
 func (a *Area) isSecret(p string, b []byte) bool {

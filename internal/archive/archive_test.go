@@ -400,5 +400,25 @@ func TestHiddenInFiles(t *testing.T) {
 		if got := find(x.area).isSecret(x.path, []byte(x.text)); got != x.want {
 			t.Errorf("%s %q: %v", x.path, x.text, got)
 		}
+		// The same in the middle of a long file.
+		long := strings.Repeat("Listen 80\n\n", 500)
+		if got := find(x.area).isSecret(x.path, []byte(long+x.text+"\n"+long)); got != x.want {
+			t.Errorf("%s %q in a long file: %v", x.path, x.text, got)
+		}
+	}
+}
+
+// The slow expressions see only a small part of a large file.
+func TestNear(t *testing.T) {
+	long := strings.Repeat("Listen 80\n\n", 100000)
+	s := near(long + "password:\n\n  x\n" + long)
+	if len(s) > 100 || !strings.Contains(s, "password:\n\n  x\n") {
+		t.Errorf("%d bytes", len(s))
+	}
+	if near(long) != "\n" {
+		t.Error("text without any of the words is kept")
+	}
+	if !recognised(long + "password:\n\n  x\n" + long) {
+		t.Error("not recognised")
 	}
 }

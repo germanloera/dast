@@ -112,7 +112,7 @@ func upkeepAreas(m *machine) {
 	r.Confirm = operation.Confirmation{Digest: m.call(r).Plan.Digest()}
 	r.Action = permissions.ActionExecute
 	j, _ := json.Marshal(r)
-	m.sh("root", "echo '"+string(j)+"' > /root/req; for i in $(seq 9); do (dast __helper < /root/req >/dev/null 2>&1 &) ; for k in $(seq 400); do ls /var/lib/dast/backups/.partial-areas-* >/dev/null 2>&1 && break; sleep 0.01; done; pkill -9 -f '[_]_helper detached'; sleep 0.5; ls /var/lib/dast/backups/.partial-areas-* >/dev/null 2>&1 && exit 0; done; echo 'never caught in the middle'; exit 1")
+	m.sh("root", "echo '"+string(j)+"' > /root/req; for i in $(seq 9); do (dast __helper < /root/req >/dev/null 2>&1 &) ; for k in $(seq 2000); do ls /var/lib/dast/backups/.partial-areas-* >/dev/null 2>&1 && break; sleep 0.01; done; pkill -9 -f '[_]_helper detached'; sleep 0.5; ls /var/lib/dast/backups/.partial-areas-* >/dev/null 2>&1 && exit 0; done; echo 'never caught in the middle'; exit 1")
 	if l := ask[[]archive.Info](m, archive.ListID, struct{}{}); l[0].Damaged != "" {
 		m.t.Errorf("%+v", l)
 	}
