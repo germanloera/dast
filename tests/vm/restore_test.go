@@ -27,7 +27,7 @@ func upkeepRestore(m *machine) {
 	debian := m.debian()
 	m.sh("root", `exec 2>&1; export DEBIAN_FRONTEND=noninteractive
 mkdir -p /etc/dast/patterns /etc/dconf/db/local.d /etc/cockpit /etc/docker /etc/sysctl.d /etc/lightdm /home/alice/.config /etc/netplan
-echo '# one' > /etc/dast/patterns/one.yml; echo '[org/gnome]' > /etc/dconf/db/local.d/00-x; printf '[WebService]\nLoginTo = false\n' > /etc/cockpit/cockpit.conf
+echo '# one' > /etc/dast/patterns/one.yml; echo '{}' > /etc/dast/config.json; echo '[org/gnome]' > /etc/dconf/db/local.d/00-x; printf '[WebService]\nLoginTo = false\n' > /etc/cockpit/cockpit.conf
 echo '{"log-driver":"json-file"}' > /etc/docker/daemon.json; echo 'vm.swappiness=10' > /etc/sysctl.d/90-x.conf; printf '[Seat:*]\n' > /etc/lightdm/lightdm.conf
 printf '[x]\n' > /home/alice/.config/kwinrc; chown -R alice:alice /home/alice/.config; chmod 600 /home/alice/.config/kwinrc
 echo '%alice ALL=(ALL) /bin/true' > /etc/sudoers.d/90-x; chmod 440 /etc/sudoers.d/90-x`)
@@ -44,11 +44,11 @@ echo '%alice ALL=(ALL) /bin/true' > /etc/sudoers.d/90-x; chmod 440 /etc/sudoers.
 		}
 	}
 	// Meta data count as well as contents.
-	all := "cd /etc; for i in hosts dast/patterns/one.yml apt/apt.conf.d/90-x ufw/user.rules ssh/sshd_config sysctl.d/90-x.conf docker/daemon.json cockpit/cockpit.conf dconf/db/local.d/00-x lightdm/lightdm.conf fstab sudoers.d/90-x; do [ -e $i ] && stat -c '%n %a %U:%G' $i && sha256sum $i; done; stat -c '%n %a %U:%G' /home/alice/.config/kwinrc; cat /home/alice/.config/kwinrc"
+	all := "cd /etc; for i in hosts dast/config.json dast/patterns/one.yml apt/apt.conf.d/90-x ufw/user.rules ssh/sshd_config sysctl.d/90-x.conf docker/daemon.json cockpit/cockpit.conf dconf/db/local.d/00-x lightdm/lightdm.conf fstab sudoers.d/90-x; do [ -e $i ] && stat -c '%n %a %U:%G' $i && sha256sum $i; done; stat -c '%n %a %U:%G' /home/alice/.config/kwinrc; cat /home/alice/.config/kwinrc"
 	before := m.sh("root", all)
 	m.sh("root", `echo x >> /etc/hosts; rm -r /etc/dast; echo 'APT::X "1";' > /etc/apt/apt.conf.d/91-new; echo 'X11Forwarding no # x' >> /etc/ssh/sshd_config; chmod 600 /etc/sysctl.d/90-x.conf; echo '{}' > /etc/docker/daemon.json
 chown alice /etc/cockpit/cockpit.conf; rm /etc/dconf/db/local.d/00-x; echo x > /etc/lightdm/lightdm.conf; echo '# x' >> /etc/fstab; rm /etc/sudoers.d/90-x; echo other > /home/alice/.config/kwinrc; ufw delete allow 8123/tcp; ufw allow 9999/tcp`)
-	for _, a := range []string{"network", "profiles", "apt", "firewall", "ssh", "policies", "docker", "cockpit", "desktop", "managers", "sessions", "mounts"} {
+	for _, a := range []string{"dast", "network", "profiles", "apt", "firewall", "ssh", "policies", "docker", "cockpit", "desktop", "managers", "sessions", "mounts"} {
 		c := m.compared(id, a)
 		if a != "apt" && len(c.Changes) == 0 {
 			m.t.Errorf("%s: no difference seen", a)

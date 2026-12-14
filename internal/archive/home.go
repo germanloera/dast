@@ -45,7 +45,7 @@ func homeOf(f fsx.FS, p string) (*home, error) {
 	}
 	x := st.Sys().(*syscall.Stat_t)
 	if !st.IsDir() || x.Uid == 0 && os.Geteuid() == 0 {
-		return nil, fmt.Errorf("others can write to %s, which belongs to root", dir)
+		return nil, fmt.Errorf("%s belongs to root, but is not a place that only root can change", dir)
 	}
 	return &home{dir, int(x.Uid), int(x.Gid)}, nil
 }

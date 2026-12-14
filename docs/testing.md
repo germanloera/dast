@@ -177,7 +177,7 @@ The check for changed files skips places the system writes to by itself, such as
 | audit | Every finding is caused and found; an ordinary user is told what was not checked |
 | audit of a computer in order | No false alarm |
 | backups of areas | Planted secrets are in no backup made without them, in no log and in no plan. `tar` unpacks the file. A full disk and a killed run leave nothing behind |
-| restoring areas | Twelve areas are changed and come back with content, owner and mode. Files that SSH or sudo refuse return at once; a port that nobody confirms returns by itself. A link that a user puts in the way reaches nothing |
+| restoring areas | Thirteen areas are changed and come back with content, owner and mode. Files that SSH or sudo refuse return at once; a port that nobody confirms returns by itself. A link that a user puts in the way reaches nothing |
 | restoring people | Accounts, groups and passwords return; a failure halfway leaves no trace |
 | restoring machines and projects | Definitions of libvirt and files of Compose; a killed restore; a full disk |
 | carrying a backup away | `age` opens what DAST encrypted, and the other way round. Copies on a USB stick (FAT), a full one, cut files, links and pipes |
