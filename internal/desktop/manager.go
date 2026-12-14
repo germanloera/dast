@@ -163,9 +163,9 @@ func orNothing(s string) string {
 	return s
 }
 
-// WaitScreen waits until a login manager shows its screen, or a person is
+// waitScreen waits until a login manager shows its screen, or a person is
 // already in a graphical session that it started by itself.
-func WaitScreen(ctx context.Context, env *operation.Env, name string) error {
+func waitScreen(ctx context.Context, env *operation.Env, name string) error {
 	m := services.New(env.Run, env.FS)
 	for i := 0; ; i++ {
 		l, err := m.Get(ctx, name)

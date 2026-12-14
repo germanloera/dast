@@ -143,7 +143,7 @@ func (o *manage) Verify(ctx context.Context, env *operation.Env) error {
 	if err := checkManager(ctx, env, o.p.Name); err != nil || !o.p.Now {
 		return err
 	}
-	return WaitScreen(ctx, env, o.p.Name)
+	return waitScreen(ctx, env, o.p.Name)
 }
 
 func (o *manage) Rollback(ctx context.Context, env *operation.Env, ref string) error {
@@ -162,7 +162,7 @@ func (o *manage) Rollback(ctx context.Context, env *operation.Env, ref string) e
 // VerifyUndo implements operation.UndoVerifier.
 func (o *manage) VerifyUndo(ctx context.Context, env *operation.Env) error {
 	if o.p.Now && len(o.running) > 0 {
-		return WaitScreen(ctx, env, o.running[0])
+		return waitScreen(ctx, env, o.running[0])
 	}
 	return nil
 }

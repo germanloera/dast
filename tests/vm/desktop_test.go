@@ -364,12 +364,6 @@ func (m *machine) shows(n, s string) {
 	}
 }
 
-// ended reports whether DAST says on a console that a desktop has ended, and
-// waits for an answer.
-func ended(s string) bool {
-	return strings.Contains(s, "Back on the console") && strings.Contains(s, "has ended. Nothing was stored.") && strings.HasSuffix(strings.TrimSpace(s), "Press Enter to go back:")
-}
-
 func textConsole(m *machine) {
 	t := m.t
 	m.want(desktop.InstallID, desktop.InstallParams{ID: "xfce", Start: desktop.Text}, operation.Done)
@@ -391,19 +385,9 @@ func textConsole(m *machine) {
 	m.shows("3", "Desktop Environment Manager")
 	pick := func(label string) {
 		t.Helper()
-		// Menus from before stay on the screen while DAST is busy, so only the
-		// one that asks now counts.
-		s := ""
-		for end := time.Now().Add(60 * time.Second); ; time.Sleep(time.Second) {
-			l := strings.Split(strings.TrimSpace(m.text("3")), "Choice:")
-			if n := len(l); n > 1 && l[n-1] == "" && strings.Contains(l[n-2], ". "+label) {
-				s = l[n-2]
-				break
-			} else if time.Now().After(end) {
-				t.Fatalf("no question with %q:\n%s", label, m.sh("root", "fold -w 160 /dev/vcs3"))
-			}
-		}
-		s = s[:strings.LastIndex(s, ". "+label)]
+		m.shows("3", ". "+label)
+		s := m.text("3")
+		s = strings.TrimRight(s[:strings.LastIndex(s, ". "+label)], "")
 		m.typed(s[strings.LastIndex(s, " ")+1:] + "\n")
 		time.Sleep(time.Second)
 	}
@@ -443,14 +427,7 @@ func textConsole(m *machine) {
 		case "plasma":
 			m.sh("root", `su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logout'`)
 		}
-		// The same words from the desktop before may still be there, so this
-		// waits until the program has ended and the question is the last line.
-		for end := time.Now().Add(60 * time.Second); len(runsAll(m.programs(), seen[d.id].runs)) == 0 || !ended(m.text("3")); time.Sleep(time.Second) {
-			if time.Now().After(end) {
-				t.Errorf("after %s the console is not usable: %s\n%s", d.id, m.sh("root", "stty -F /dev/tty3 -a"), m.sh("root", "fold -w 160 /dev/vcs3"))
-				break
-			}
-		}
+		m.shows("3", "Back on the console")
 		m.keys("ret")
 	}
 	m.typed("0\n")

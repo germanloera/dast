@@ -17,7 +17,6 @@ import (
 	"github.com/germanloera/dast/internal/detection"
 	"github.com/germanloera/dast/internal/fsx"
 	"github.com/germanloera/dast/internal/guard"
-	"github.com/germanloera/dast/internal/hardware"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/permissions"
 )
@@ -38,9 +37,6 @@ func run(args []string) error {
 	}
 	if len(args) == 1 && args[0] == operation.StartArg {
 		return bootstrap.Return()
-	}
-	if len(args) == 1 && (args[0] == hardware.CheckArg || args[0] == hardware.ScreenArg) {
-		return bootstrap.CheckDriver(args[0] == hardware.ScreenArg)
 	}
 	if len(args) == 1 && args[0] == guard.Arg {
 		return guard.Run()

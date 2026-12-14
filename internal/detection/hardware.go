@@ -5,11 +5,8 @@ import (
 	"bytes"
 	"context"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/germanloera/dast/internal/fsx"
 )
 
 // Hardware describes processor, memory, firmware and attached devices.
@@ -37,15 +34,6 @@ type Device struct {
 	Class  string `json:"class,omitempty"`
 	Name   string `json:"name"`
 	Driver string `json:"driver,omitempty"`
-	// Module is the part of the kernel that the driver belongs to, "" if it is
-	// built in.
-	Module string `json:"module,omitempty"`
-	// Code is the class as the bus gives it: six digits such as 028000 for
-	// PCI, the classes of the interfaces for USB.
-	Code string `json:"code,omitempty"`
-	// Alias is what drivers announce to fit. USB devices have one for each
-	// interface.
-	Alias []string `json:"alias,omitempty"`
 }
 
 var pciClass = map[string]string{"00": "Other", "01": "Storage", "02": "Network", "03": "Display",
@@ -90,10 +78,7 @@ func probeHardware(_ context.Context, h *Host) (Hardware, Check) {
 	for _, d := range h.FS.Glob("/sys/bus/pci/devices/*") {
 		u := keyValues(h.FS.ReadString(d + "/uevent"))
 		cls := strings.TrimPrefix(h.FS.ReadString(d+"/class"), "0x")
-		dev := Device{Slot: path.Base(d), ID: strings.ToLower(u["PCI_ID"]), Driver: u["DRIVER"], Code: cls, Module: h.moduleOf(d)}
-		if a := u["MODALIAS"]; a != "" {
-			dev.Alias = []string{a}
-		}
+		dev := Device{Slot: path.Base(d), ID: strings.ToLower(u["PCI_ID"]), Driver: u["DRIVER"]}
 		if len(cls) >= 2 {
 			if dev.Class = pciClass[cls[:2]]; dev.Class == "" {
 				dev.Class = "Class " + cls[:2]
@@ -110,62 +95,15 @@ func probeHardware(_ context.Context, h *Host) (Hardware, Check) {
 	} else if len(w.PCI) > 0 {
 		c.note("device names need the pci.ids database (package pci.ids)")
 	}
-	unnamed := map[string]bool{}
 	for _, d := range h.FS.Glob("/sys/bus/usb/devices/*") {
 		vendor := h.FS.ReadString(d + "/idVendor")
 		if vendor == "" {
 			continue // an interface, not a device
 		}
-		dev := Device{Slot: path.Base(d), ID: vendor + ":" + h.FS.ReadString(d+"/idProduct"),
-			Name: strings.TrimSpace(h.FS.ReadString(d+"/manufacturer") + " " + h.FS.ReadString(d+"/product"))}
-		var drivers, modules, codes []string
-		once := func(l []string, s string) []string {
-			if s == "" || slices.Contains(l, s) {
-				return l
-			}
-			return append(l, s)
-		}
-		for _, i := range h.FS.Glob(d + "/" + path.Base(d) + ":*") {
-			u := keyValues(h.FS.ReadString(i + "/uevent"))
-			dev.Alias = once(dev.Alias, u["MODALIAS"])
-			drivers, modules = once(drivers, u["DRIVER"]), once(modules, h.moduleOf(i))
-			codes = once(codes, h.FS.ReadString(i+"/bInterfaceClass")+h.FS.ReadString(i+"/bInterfaceSubClass")+h.FS.ReadString(i+"/bInterfaceProtocol"))
-		}
-		dev.Driver, dev.Module, dev.Code = strings.Join(drivers, ", "), strings.Join(modules, " "), strings.Join(codes, " ")
-		w.USB = append(w.USB, dev)
-		unnamed[dev.ID] = dev.Name == ""
-	}
-	if b, err := h.FS.ReadFile("/usr/share/misc/usb.ids"); err == nil {
-		names := pciNames(b, unnamed)
-		for i := range w.USB {
-			if w.USB[i].Name == "" {
-				w.USB[i].Name = names[w.USB[i].ID]
-			}
-		}
+		w.USB = append(w.USB, Device{Slot: path.Base(d), ID: vendor + ":" + h.FS.ReadString(d+"/idProduct"),
+			Name: strings.TrimSpace(h.FS.ReadString(d+"/manufacturer") + " " + h.FS.ReadString(d+"/product"))})
 	}
 	return w, c
-}
-
-// ReadHardware returns only what Detect finds out about the hardware.
-func ReadHardware(f fsx.FS) Hardware {
-	w, _ := probeHardware(context.Background(), &Host{FS: f})
-	return w
-}
-
-// moduleOf returns the module whose driver operates a device.
-func (h *Host) moduleOf(device string) string {
-	if l, err := h.FS.Readlink(device + "/driver/module"); err == nil {
-		return path.Base(l)
-	}
-	// The link of the driver leads out of the directory of the device.
-	l, err := h.FS.Readlink(device + "/driver")
-	if err != nil {
-		return ""
-	}
-	if l, err = h.FS.Readlink(path.Join(device, l, "module")); err != nil {
-		return ""
-	}
-	return path.Base(l)
 }
 
 func parseCPU(w *Hardware, s string) {
@@ -195,7 +133,7 @@ func parseCPU(w *Hardware, s string) {
 	w.CPUCores = len(cores)
 }
 
-// pciNames looks up the wanted vendor:device pairs in a pci.ids or usb.ids database.
+// pciNames looks up the wanted vendor:device pairs in a pci.ids database.
 func pciNames(db []byte, want map[string]bool) map[string]string {
 	out := map[string]string{}
 	var vid, vname string

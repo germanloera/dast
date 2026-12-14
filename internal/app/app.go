@@ -63,8 +63,6 @@ func init() {
 		{"Software Patterns", (*App).patterns},
 		{"Users & Groups", (*App).users},
 		{"Services", (*App).services},
-		{"Hardware & Drivers", (*App).hardware},
-		{"Storage Management", (*App).storage},
 		{"Network Management", (*App).network},
 		{"Wi-Fi Management", (*App).wifi},
 		{"Firewall", (*App).firewall},

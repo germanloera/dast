@@ -23,8 +23,6 @@
 | `internal/transfer` | Copying files over SFTP or SCP: plan, copy, check, history |
 | `internal/network` | Who controls which link; settings for NetworkManager, Netplan and ifupdown; Wi-Fi; moving to NetworkManager |
 | `internal/firewall` | Rules of UFW and firewalld, who can reach which port, and who made the rules in the kernel |
-| `internal/hardware`, `data/hardware` | Devices, drivers and firmware; the NVIDIA driver and its check at the start; keys for Secure Boot. The tables say which package has which file. |
-| `internal/storage` | Disks and what is on them, health, `/etc/fstab`, partitions, LVM, mirrors |
 | `internal/guard` | Brute force protection: the service and its operations |
 | `internal/authlog` | Successful logins from the journal or log files |
 | `internal/permissions` | The privileged helper and its client |
@@ -147,21 +145,6 @@ Someone who can already run programs as you can replace your copy of DAST, as wi
 - **Files are read, commands change.** DAST reads the rule files of UFW and firewalld, because their command output is made for people. It changes them only with `ufw` and `firewall-cmd`.
 - **Owners:** programs such as UFW, Docker, libvirt and DAST's own protection all end up in the same kernel tables. `Owners` sorts the rules for incoming connections by who made them. What is left was written by hand. DAST does not switch on a firewall next to such rules.
 - **Before a change** DAST works out whether the addresses that are logged in over SSH still get through, and refuses if not.
-
-## Hardware
-
-- **Missing firmware** is what the kernel asked for and did not find, from its log. `data/hardware/generate.py` makes the tables that map files and devices to packages.
-- **The check after a driver change:** `dast-driver.service` runs before the login manager and waits until the driver operates the card. `dast-screen.service` runs after it and waits for the login screen. A start that ends before the check is finished counts as a failure, because the computer may have frozen. On failure the default target becomes `multi-user.target`, and the reason appears at the login prompt. DAST removes the driver only when somebody chooses that. Both services are gone after the check.
-- **Both services run a copy of DAST** in `/usr/local/lib/dast`, so they work if the original is moved.
-
-## Storage
-
-- **One rule for everything that overwrites:** `View.MayChange` refuses a device if it, its disk or anything built on it is in use: mounted, swap space, named in `/etc/fstab`, part of a volume group, RAID, ZFS or a mounted Btrfs, or opened by encryption. A disk with a part of the running system is refused even where the part itself is free.
-- **Twice checked:** the plan contains a fingerprint of the disk, so a disk that changed after the plan was shown is refused. Right before writing, the disk is opened exclusively, which the kernel refuses if anything holds it.
-- **What cannot be seen is refused:** if LVM does not answer, its devices count as used. A volume that is switched off, or that other volumes or snapshots depend on, is not deleted, because LVM would delete more than the plan shows.
-- **Old marks** are wiped from the partitions before a new table is written, so that an old filesystem or RAID does not come back to life at the same place.
-- **`/etc/fstab`:** entries use the UUID. The new file is checked with `findmnt --verify` before it is written, and then used for a real mount. Faults that were there before are not blamed on the change.
-- **Mirrors:** the new disk is added before the old one is taken out.
 
 ## File transfers
 
