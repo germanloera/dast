@@ -652,6 +652,32 @@ func TestComposePlan(t *testing.T) {
 	refuse(t, env, ComposeID, ComposeParams{Action: Down, Project: "--help"}, "usable name")
 }
 
+// Compose prepares services at the same time, so its lines change places.
+func TestComposePlanIgnoresOrder(t *testing.T) {
+	env, _, h := setup(t)
+	write(t, env.FS, "/srv/web/compose.yaml", "x")
+	h.compose = `{"name":"site","services":{"a":{"image":"r.example/web:1"},"b":{"image":"r.example/web:1"}}}`
+	lines := []string{" Network site_default  Creating", " Volume site_x  Creating", " Container site-a-1  Creating", " Container site-b-1  Creating", " Container site-a-1  Created", " Container site-b-1  Created"}
+	up := build(t, ComposeID, ComposeParams{Action: Up, Project: "site", Files: []string{"/srv/web/compose.yaml"}})
+	want := ""
+	for _, order := range [][]int{{0, 1, 2, 3, 4, 5}, {1, 0, 3, 2, 5, 4}, {1, 0, 3, 5, 2, 4}} {
+		h.steps = ""
+		for _, i := range order {
+			h.steps += lines[i] + "\n"
+		}
+		p, err := operation.Prepare(context.Background(), env, up)
+		if err != nil || len(p.Changes) != 4 {
+			t.Fatalf("%+v %v", p, err)
+		}
+		if want == "" {
+			want = p.Digest()
+		}
+		if p.Digest() != want {
+			t.Errorf("another order makes another plan: %+v", p.Changes)
+		}
+	}
+}
+
 func TestHushHidesSecrets(t *testing.T) {
 	var b bytes.Buffer
 	h := &hush{w: &b, secrets: []string{private, "a", `q"x`}}

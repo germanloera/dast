@@ -60,11 +60,6 @@ type Env struct {
 	DryRun  bool
 	// Progress shows the output of long-running tools. It may be nil.
 	Progress io.Writer
-	// Input and Output connect an Endless operation with the program that
-	// asked for it: keys and bytes that are too many for a result. Input is
-	// set only for a Streamer.
-	Input  io.Reader
-	Output io.Writer
 	// Watch starts the process that ends a trial. See Trial.
 	Watch func(id string) error
 	// Self reads this program, for the copy that runs at the next start.
@@ -157,9 +152,6 @@ type Resulter interface{ Result() any }
 // Endless marks a read-only operation that shows something in the terminal until
 // the person ends it, such as messages as they come.
 type Endless interface{ Endless() }
-
-// Streamer is an Endless that reads Env.Input. It has to end when that ends.
-type Streamer interface{ Streams() }
 
 // UndoVerifier checks that Rollback restored state that is not in files.
 type UndoVerifier interface {

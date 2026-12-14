@@ -214,59 +214,6 @@ Data in volumes stays until the volume itself is deleted. `docker volume ls` lis
 
 Images, containers and volumes stay in `/var/lib/docker`. They are there again after a new installation, under **Docker Management**, **Install Docker**. `apt-get purge docker.io` deletes them.
 
-## A virtual machine does not start, or was changed wrongly
-
-`virsh -c qemu:///system start NAME` shows the reason, and `/var/log/libvirt/qemu/NAME.log` has the messages of QEMU. Earlier definitions are in **Backup & Restore**, or in `/var/lib/dast/backups` as described above. libvirt does not notice a file that was only copied back, so give it the file:
-
-```sh
-virsh -c qemu:///system define /root/old-definition.xml
-```
-
-If the machine has a password for its screen, DAST keeps no copy of the definition.
-
-## A virtual machine was deleted, but its disks are still there
-
-Deleting keeps the disks unless you marked them. They are in the storage pool, usually `/var/lib/libvirt/images`. In DAST choose **Create a machine**, **An existing disk**, and the same firmware as before. The settings of UEFI and the content of the TPM are gone; a disk encrypted with the TPM then needs its recovery key.
-
-## Get a machine back from a backup without DAST
-
-Each backup is a directory in `/var/backups/machines`:
-
-| File | Content |
-|---|---|
-| `backup.json` | Name, time, and the SHA-256 of all files |
-| `machine.xml` | The definition |
-| `vda.qcow2` and the like | The disks, always as qcow2 |
-| `nvram.qcow2` or `nvram.raw` | Settings of UEFI, if the machine uses it |
-| `tpm-...` | Content of the TPM, if there is one |
-
-As root, with the machine `web` as example:
-
-```sh
-cd /var/backups/machines/web-20260102-030405
-grep -A 2 '"name"' backup.json; sha256sum *     # compare
-cp vda.qcow2 /var/lib/libvirt/images/web.qcow2
-cp nvram.qcow2 /var/lib/libvirt/qemu/nvram/web_VARS.qcow2
-cp machine.xml /root/web.xml
-nano /root/web.xml      # put these paths into <source file=...> and <nvram ...>
-virsh -c qemu:///system define /root/web.xml
-virsh -c qemu:///system start web
-```
-
-If the disk had the format `raw` before, also change `type='raw'` to `type='qcow2'` in its `<driver>` line. The files of a TPM belong into `/var/lib/libvirt/swtpm/UUID/tpm2/`, named as in `backup.json`. The directory with the UUID needs the mode 711. A TPM that was written on a newer system cannot be read on an older one; the machine then starts only after its TPM is taken away.
-
-## A machine stands still after a backup
-
-With the guest agent, DAST stops the filesystems in the machine for a moment and then lets them go on, several times if needed. If its message says that this failed, run `virsh -c qemu:///system domfsthaw NAME`. If that does not help either, restart the machine.
-
-## Moving a machine was interrupted
-
-DAST removes what it has sent, if it still reaches the other computer. If not, its message names what may be left there. Look with `virsh -c qemu:///system list --all` whether the machine is defined, remove it with `virsh -c qemu:///system undefine NAME --nvram`, and then delete the files. The machine here is unchanged.
-
-## The keyboard or the screen is strange after a console
-
-Type `reset` and press Enter, even if you do not see what you type.
-
 ## "Partly done"
 
 The change failed and has no way back, for example an update. The message lists what was completed and what is missing. For packages, use **Repair**. For a service that did not restart, look at its log in **Services**.

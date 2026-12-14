@@ -126,20 +126,6 @@ func ranges(ctx context.Context, env *operation.Env, nets []Network) ([]Range, e
 	return out, nil
 }
 
-// Used lists the ranges of addresses that are in use on this computer, for
-// those who make other networks. Networks of a Docker that is switched off
-// would be missed, so that is an error.
-func Used(ctx context.Context, env *operation.Env) ([]Range, error) {
-	v, err := look(ctx, env, false)
-	if err != nil {
-		return nil, err
-	}
-	if v.Known && !v.Podman && v.Engine == nil && env.FS.Exists(root+"/network") {
-		return nil, errors.New("Docker does not run, so the addresses of its networks are unknown. Start Docker first")
-	}
-	return ranges(ctx, env, v.Networks)
-}
-
 // libvirt reads its network definitions. Asking libvirt would start it.
 func libvirt(env *operation.Env) (out []Range, err error) {
 	for _, f := range env.FS.Glob("/etc/libvirt/qemu/networks/*.xml") {

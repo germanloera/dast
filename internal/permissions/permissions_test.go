@@ -1,7 +1,6 @@
 package permissions
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -108,13 +107,13 @@ func TestFollowEndsWithItsInput(t *testing.T) {
 		"two in a line": strings.TrimSpace(line(ActionExecute, op.ID())) + line(ActionExecute, op.ID()),
 		"too large":     strings.Repeat(" ", maxRequest+1) + "\n",
 	} {
-		if r := follow(context.Background(), strings.NewReader(in), io.Discard, reg, newEnv); r.Error == "" {
+		if r := follow(context.Background(), strings.NewReader(in), reg, newEnv); r.Error == "" {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	in, w := io.Pipe()
 	done := make(chan Response)
-	go func() { done <- follow(context.Background(), in, io.Discard, reg, newEnv) }()
+	go func() { done <- follow(context.Background(), in, reg, newEnv) }()
 	if _, err := io.WriteString(w, line(ActionExecute, op.ID())); err != nil {
 		t.Fatal(err)
 	}
@@ -134,42 +133,5 @@ func TestMissingSudo(t *testing.T) {
 	c := Client{Runner: &execx.Fake{}, Suspend: func(f func()) { f() }}
 	if _, err := c.Call(context.Background(), Request{}); !errors.Is(err, ErrNoSudo) {
 		t.Fatal(err)
-	}
-}
-
-// echo sends back what it reads.
-type echo struct{ endless }
-
-func (echo) ID() string { return "test.echo" }
-func (echo) Streams()   {}
-func (echo) Apply(_ context.Context, env *operation.Env) error {
-	_, err := io.Copy(env.Output, env.Input)
-	return err
-}
-
-func TestFollowPassesBytesOn(t *testing.T) {
-	reg := operation.Registry{"test.echo": func([]byte) (operation.Operation, error) { return echo{}, nil }}
-	newEnv := func(bool) (*operation.Env, error) { return testEnv(t), nil }
-	b, _ := json.Marshal(Request{Version: buildinfo.Version, Action: ActionExecute, Operation: "test.echo", Params: []byte("{}")})
-	// More than a request may have, with everything that could disturb.
-	data := "\x00\n{\"}" + strings.Repeat("0123456789\r\n", 2*maxFrame/10)
-	var wire, got bytes.Buffer
-	f := &frames{w: &wire}
-	r := follow(context.Background(), strings.NewReader(string(b)+"\n"+data), f, reg, newEnv)
-	if err := f.end(r); err != nil || r.Error != "" || r.Outcome.Status != operation.Done {
-		t.Fatalf("%+v %v", r, err)
-	}
-	rest, err := unframe(&wire, &got)
-	if err != nil || got.String() != data {
-		t.Errorf("%d bytes of %d came back, %v", got.Len(), len(data), err)
-	}
-	var back Response
-	if err := json.Unmarshal(rest, &back); err != nil || back.Outcome == nil || back.Outcome.Status != operation.Done {
-		t.Errorf("%s %v", rest, err)
-	}
-	for _, s := range []string{"", "\x00\x00\x00\x05ab", "\xff\xff\xff\xffx"} {
-		if _, err := unframe(strings.NewReader(s), nil); err == nil {
-			t.Errorf("accepted %q", s)
-		}
 	}
 }

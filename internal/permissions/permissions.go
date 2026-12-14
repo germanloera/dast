@@ -10,7 +10,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +19,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/germanloera/dast/internal/buildinfo"
@@ -63,9 +61,6 @@ type Request struct {
 	Live bool `json:"-"`
 	// Follow runs an operation.Endless until Ctrl-C.
 	Follow bool `json:"-"`
-	// Input and Output go to and come from an operation that follows.
-	Input  io.Reader `json:"-"`
-	Output io.Writer `json:"-"`
 }
 
 // Response is the only thing the helper writes to standard output.
@@ -88,9 +83,6 @@ func Handle(ctx context.Context, env *operation.Env, reg operation.Registry, r R
 		return fail(err)
 	}
 	env.DryRun = env.DryRun || r.DryRun
-	if env.Output == nil {
-		env.Input, env.Output = r.Input, r.Output
-	}
 	switch r.Action {
 	case ActionPlan:
 		p, err := operation.Prepare(ctx, env, op)
@@ -142,87 +134,14 @@ func ServeFollow(in io.Reader, out io.Writer, reg operation.Registry, newEnv fun
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGPIPE)
 	defer stop()
-	f := &frames{w: out}
-	r := follow(ctx, in, f, reg, newEnv)
-	return f.end(r)
+	return json.NewEncoder(out).Encode(follow(ctx, in, reg, newEnv))
 }
 
-// frames puts pieces of any size before the answer, each after its length. A
-// length of zero marks the answer.
-type frames struct {
-	w  io.Writer
-	mu sync.Mutex
-}
-
-const maxFrame = 1 << 20
-
-func (f *frames) Write(p []byte) (n int, err error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for len(p) > 0 {
-		k := min(len(p), maxFrame)
-		if err := binary.Write(f.w, binary.BigEndian, uint32(k)); err != nil {
-			return n, err
-		}
-		m, err := f.w.Write(p[:k])
-		if n += m; err != nil {
-			return n, err
-		}
-		p = p[k:]
-	}
-	return n, nil
-}
-
-func (f *frames) end(r Response) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := binary.Write(f.w, binary.BigEndian, uint32(0)); err != nil {
-		return err
-	}
-	return json.NewEncoder(f.w).Encode(r)
-}
-
-// unframe gives the pieces to out and returns the answer.
-func unframe(in io.Reader, out io.Writer) ([]byte, error) {
-	if out == nil {
-		out = io.Discard
-	}
-	for {
-		var n uint32
-		if err := binary.Read(in, binary.BigEndian, &n); err != nil {
-			return nil, err
-		}
-		if n == 0 {
-			return io.ReadAll(io.LimitReader(in, 1<<26))
-		}
-		if n > maxFrame {
-			return nil, errors.New("the helper sent something else than expected")
-		}
-		if _, err := io.CopyN(out, in, int64(n)); err != nil {
-			return nil, err
-		}
-	}
-}
-
-// firstLine reads the request and leaves the rest.
-func firstLine(b *bufio.Reader) ([]byte, error) {
-	var l []byte
-	for {
-		part, err := b.ReadSlice('\n')
-		if l = append(l, part...); err == nil {
-			return l, nil
-		}
-		if err != bufio.ErrBufferFull || len(l) > maxRequest {
-			return nil, errors.New("the request is too large or not complete")
-		}
-	}
-}
-
-func follow(ctx context.Context, in io.Reader, out io.Writer, reg operation.Registry, newEnv func(dryRun bool) (*operation.Env, error)) Response {
-	b := bufio.NewReader(in)
-	line, err := firstLine(b)
+func follow(ctx context.Context, in io.Reader, reg operation.Registry, newEnv func(dryRun bool) (*operation.Env, error)) Response {
+	b := bufio.NewReader(io.LimitReader(in, maxRequest))
+	line, err := b.ReadBytes('\n')
 	if err != nil {
-		return Response{Error: err.Error()}
+		return Response{Error: "the request is too large or not complete"}
 	}
 	r, _, err := read(bytes.NewReader(line))
 	if err != nil {
@@ -239,17 +158,12 @@ func follow(ctx context.Context, in io.Reader, out io.Writer, reg operation.Regi
 	if err != nil {
 		return Response{Error: err.Error()}
 	}
-	env.Output = out
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if _, ok := op.(operation.Streamer); ok {
-		env.Input = b
-	} else {
-		go func() {
-			_, _ = io.Copy(io.Discard, b)
-			cancel()
-		}()
-	}
+	go func() {
+		_, _ = io.Copy(io.Discard, b)
+		cancel()
+	}()
 	return Handle(ctx, env, reg, r)
 }
 
@@ -282,13 +196,6 @@ func read(in io.Reader) (r Request, raw []byte, err error) {
 // ErrNoSudo explains what to do when elevation is impossible.
 var ErrNoSudo = errors.New("this needs administrator rights, and sudo is not installed. " +
 	"Log in as root (for example with \"su -\") and start DAST there, or keep using the read-only screens")
-
-// close ends the output while the terminal still belongs to it.
-func (r Request) close() {
-	if c, ok := r.Output.(io.Closer); ok {
-		_ = c.Close()
-	}
-}
 
 // Client sends requests to the helper.
 type Client struct {
@@ -328,10 +235,7 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 			return result(c.Local(ctx, r))
 		}
 		var resp Response
-		c.Suspend(func() {
-			defer r.close()
-			resp = c.Local(ctx, r)
-		})
+		c.Suspend(func() { resp = c.Local(ctx, r) })
 		return result(resp)
 	}
 	self, err := TrustedSelf()
@@ -356,7 +260,6 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 	}
 	var out bytes.Buffer
 	c.Suspend(func() {
-		defer r.close()
 		// Ctrl-C at the password prompt reaches this process too; it should
 		// cancel sudo, not DAST.
 		sig := make(chan os.Signal, 1)
@@ -366,7 +269,7 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 			fmt.Fprintln(os.Stderr, "DAST needs administrator rights for:", r.Operation)
 		}
 		if r.Follow {
-			err = runFollow(ctx, argv, in, &out, r.Input, r.Output)
+			err = runFollow(ctx, argv, in, &out)
 			return
 		}
 		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -383,20 +286,15 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 	return result(resp)
 }
 
-// runFollow keeps the input of the helper open until ctx ends. The answer goes
-// to out, what comes before it to pieces.
-func runFollow(ctx context.Context, argv []string, in []byte, out *bytes.Buffer, keys io.Reader, pieces io.Writer) error {
+// runFollow keeps the input of the helper open until ctx ends.
+func runFollow(ctx context.Context, argv []string, in []byte, out io.Writer) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stderr = os.Stderr
+	cmd.Stdout, cmd.Stderr = out, os.Stderr
 	p, err := cmd.StdinPipe()
 	if err != nil {
 		return err
 	}
 	defer p.Close()
-	o, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -405,23 +303,8 @@ func runFollow(ctx context.Context, argv []string, in []byte, out *bytes.Buffer,
 			<-ctx.Done()
 			p.Close()
 		}()
-		if keys != nil {
-			go func() {
-				_, _ = io.Copy(p, keys)
-				p.Close()
-			}()
-		}
 	}
-	b, ferr := unframe(o, pieces)
-	out.Write(b)
-	if ferr != nil {
-		p.Close() // nobody reads any more, so the helper has to end
-		_, _ = io.Copy(io.Discard, o)
-	}
-	if err := cmd.Wait(); err != nil {
-		return err
-	}
-	return ferr
+	return cmd.Wait()
 }
 
 func result(r Response) (Response, error) {

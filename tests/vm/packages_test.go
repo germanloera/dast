@@ -74,34 +74,6 @@ func (m *machine) refused(id string, params any, why string) {
 	}
 }
 
-// gives compares the output of a command, without the spaces around it.
-func (m *machine) gives(script, want string) {
-	m.t.Helper()
-	if got := strings.TrimSpace(m.sh("root", script)); got != want {
-		m.t.Errorf("%s\ngives %q, want %q", script, got, want)
-	}
-}
-
-// planText is everything a person sees of a plan.
-func (m *machine) planText(id string, params any) (string, *operation.Plan) {
-	m.t.Helper()
-	_, r := m.plan(id, params)
-	if r.Plan == nil {
-		m.t.Fatalf("%s %+v: %s", id, params, r.Error)
-	}
-	b, _ := json.Marshal(r.Plan)
-	return string(b), r.Plan
-}
-
-func (m *machine) contains(s string, want ...string) {
-	m.t.Helper()
-	for _, w := range want {
-		if !strings.Contains(s, w) {
-			m.t.Errorf("missing %q in:\n%s", w, s)
-		}
-	}
-}
-
 // makeRepo builds small packages and a signed repository inside the machine.
 // Nothing here is used outside the test.
 const makeRepo = `

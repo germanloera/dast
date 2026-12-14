@@ -11,7 +11,7 @@ FLAGS   := -mod=vendor -trimpath -buildvcs=false
 
 export CGO_ENABLED = 0
 
-.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm test-desktops test-hardware test-devices test-storage test-docker test-virt clean
+.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm test-desktops test-hardware test-devices test-storage test-docker clean
 
 all: build
 
@@ -38,7 +38,6 @@ fmt:
 vet:
 	$(GO) vet -mod=vendor ./...
 	$(GO) vet -mod=vendor -tags vmtest ./tests/vm
-	$(GO) vet -mod=vendor -tags vmtest,virt ./tests/vm
 
 test:
 	$(GO) test -mod=vendor ./...
@@ -63,9 +62,6 @@ test-storage: amd64 ## partitions, filesystems, mounts, LVM and mirrors on extra
 
 test-docker: amd64 ## containers, images, networks and Compose in VMs, with a registry of their own
 	$(GO) test -mod=vendor -tags vmtest,docker -run TestDocker -count=1 -v -timeout 90m ./tests/vm
-
-test-virt: amd64 ## virtual machines inside VMs, and moving them between two VMs (6 GB of memory)
-	$(GO) test -mod=vendor -tags vmtest,virt -run TestVirt -count=1 -v -timeout 180m ./tests/vm
 
 clean:
 	rm -rf build

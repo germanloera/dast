@@ -287,12 +287,6 @@ func (c *capped) Write(p []byte) (int, error) {
 // shell of the user is. Data goes through standard input, never into the
 // script. Scripts must not contain single quotes, "!" or line breaks.
 func (c *Client) Run(ctx context.Context, script string, stdin []byte) (string, error) {
-	return c.RunFrom(ctx, script, bytes.NewReader(stdin))
-}
-
-// RunFrom is Run with data of any length. It does not wait for a reader that
-// has more to say than the script wanted to hear.
-func (c *Client) RunFrom(ctx context.Context, script string, stdin io.Reader) (string, error) {
 	if strings.ContainsAny(script, "'!\n") {
 		return "", errors.New("internal error: unsafe script")
 	}
@@ -302,18 +296,10 @@ func (c *Client) RunFrom(ctx context.Context, script string, stdin io.Reader) (s
 	}
 	defer s.Close()
 	var out, errs capped
-	s.Stdout, s.Stderr = &out, &errs
-	in, err := s.StdinPipe()
-	if err != nil {
-		return "", err
-	}
+	s.Stdin, s.Stdout, s.Stderr = bytes.NewReader(stdin), &out, &errs
 	if err := s.Start("/bin/sh -c '" + script + "'"); err != nil {
 		return "", err
 	}
-	go func() {
-		_, _ = io.Copy(in, stdin)
-		in.Close()
-	}()
 	end := make(chan error, 1)
 	go func() { end <- s.Wait() }()
 	select {
