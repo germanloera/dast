@@ -513,3 +513,47 @@ func zipped(w io.Writer, s string) (Sent, error) {
 	sum := sha256.Sum256([]byte(s))
 	return Sent{Bytes: int64(len(s)), Sum: hex.EncodeToString(sum[:])}, errors.Join(err, z.Close())
 }
+
+func TestNewVolumeAfterFaults(t *testing.T) {
+	l, env := newLab(t)
+	c := client{env}
+	p := Pool{Name: "images", UUID: pool1, Type: DirPool, Path: "/p"}
+	there := false
+	l.before = func(_ context.Context, a string) (bool, error) {
+		switch strings.Fields(a)[0] {
+		case "vol-create-as":
+			return true, &execx.ExitError{Code: 1, Stderr: "error: too late"}
+		case "vol-path":
+			return there, nil
+		}
+		return false, nil
+	}
+	if _, err := c.newVolume(context.Background(), p, "n", "raw", 1); err == nil || strings.Contains(err.Error(), "unfinished") {
+		t.Error(err)
+	}
+	there = true
+	if _, err := c.newVolume(context.Background(), p, "n", "raw", 1); err == nil || !strings.Contains(err.Error(), "unfinished") {
+		t.Error(err)
+	}
+	// The person gives up when the disk was just made.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l.before = func(_ context.Context, a string) (bool, error) {
+		if strings.HasPrefix(a, "vol-create-as") {
+			cancel()
+		}
+		return false, nil
+	}
+	l.calls = nil
+	if _, err := c.newVolume(ctx, p, "n", "raw", 1); err == nil || !strings.HasPrefix(l.calls[len(l.calls)-1], "virsh vol-delete") {
+		t.Errorf("%v %v", err, l.calls)
+	}
+	// Volumes say so if their users are not known.
+	l.before = func(_ context.Context, a string) (bool, error) {
+		return false, map[bool]error{true: errors.New("broken")}[strings.HasPrefix(a, "snapshot-dumpxml")]
+	}
+	v, err := poolDetails(context.Background(), env, PoolParams{UUID: pool1})
+	if vols, ok := v.([]Volume); err != nil || !ok || len(vols) == 0 || !strings.Contains(strings.Join(vols[0].Users, " "), "cannot tell") {
+		t.Errorf("%+v %v", v, err)
+	}
+}

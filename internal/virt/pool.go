@@ -214,9 +214,12 @@ func poolDetails(ctx context.Context, env *operation.Env, p PoolParams) (any, er
 	if err != nil {
 		return nil, err
 	}
-	uses, _ := c.uses(ctx)
+	uses, uerr := c.uses(ctx)
 	for i := range vols {
 		vols[i].Users = uses.of(env.FS, vols[i].Path, "")
+		if uerr != nil {
+			vols[i].Users = append(vols[i].Users, "perhaps others, which DAST cannot tell")
+		}
 	}
 	return vols, nil
 }
@@ -457,6 +460,10 @@ func (c client) newVolume(ctx context.Context, p Pool, name, format string, byte
 		a = a[:len(a)-2] // the volume itself is the disk
 	}
 	if _, err := c.run(ctx, call{args: a, limit: 10 * time.Minute, whole: true}); err != nil {
+		// Nobody can tell whose disk it is if there is one now.
+		if _, perr := c.out(context.WithoutCancel(ctx), "vol-path", "--pool", p.UUID, "--vol", name); perr == nil {
+			err = fmt.Errorf("%w. There is a disk %s in the pool %s now, perhaps an unfinished one. Look at it before you delete it", err, name, p.Name)
+		}
 		return m, err
 	}
 	s, err := c.out(ctx, "vol-path", "--pool", p.UUID, "--vol", name)
@@ -465,7 +472,7 @@ func (c client) newVolume(ctx context.Context, p Pool, name, format string, byte
 		m.id, err = identity(c.env.FS, m.path)
 	}
 	if err != nil {
-		return m, errors.Join(err, c.do(ctx, "vol-delete", "--pool", p.UUID, "--vol", name))
+		return m, errors.Join(err, c.do(context.WithoutCancel(ctx), "vol-delete", "--pool", p.UUID, "--vol", name))
 	}
 	return m, nil
 }
