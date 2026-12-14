@@ -160,6 +160,12 @@ func managed(env *operation.Env) (*dropIn, error) {
 	return d, nil
 }
 
+// CheckDropIn refuses files from a backup that DAST would not have written.
+func CheckDropIn(env *operation.Env) error {
+	_, err := managed(env)
+	return err
+}
+
 func (d *dropIn) networks() (out []string) {
 	for _, n := range d.nets {
 		out = append(out, n.String())

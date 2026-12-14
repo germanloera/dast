@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/germanloera/dast/internal/backup"
+	"github.com/germanloera/dast/internal/cockpit"
 	"github.com/germanloera/dast/internal/fsx"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/users"
@@ -44,6 +45,7 @@ type Area struct {
 	data    func(ctx context.Context, env *operation.Env, secrets bool) (map[string][]byte, []string, error)
 	dataRE  *regexp.Regexp
 	private *regexp.Regexp // data that is secret
+	use     use
 }
 
 // areas in the order of the screens.
@@ -51,29 +53,36 @@ var areas = []Area{
 	{ID: "dast", Label: "Settings of DAST", Help: "also the rules of the brute force protection", files: []string{"/etc/dast/*"}, home: []string{".config/dast/config.json"}},
 	{ID: "profiles", Label: "Patterns and desktop profiles of DAST", files: []string{"/etc/dast/patterns/**", "/var/lib/dast/desktops.json"}, home: []string{".config/dast/patterns/*"}},
 	{ID: "apt", Label: "Package sources (APT)", Help: "repositories, their keys, and pinning", files: []string{"/etc/apt/**"}, secret: []string{"/etc/apt/auth.conf", "/etc/apt/auth.conf.d/*"},
-		skip: []string{"/etc/apt/*~", "/etc/apt/sources.list.d/*.save"}, more: signingKeys, belongs: func(p string) bool { return match("/usr/share/keyrings/*", p) }},
+		skip: []string{"/etc/apt/*~", "/etc/apt/sources.list.d/*.save"}, more: signingKeys, belongs: func(p string) bool { return match("/usr/share/keyrings/*", p) }, use: use{same: true, check: aptCheck}},
 	{ID: "network", Label: "Network", files: []string{"/etc/network/interfaces", "/etc/network/interfaces.d/*", "/etc/netplan/*", "/etc/systemd/network/**", "/etc/NetworkManager/system-connections/*", "/etc/NetworkManager/conf.d/*", "/etc/NetworkManager/NetworkManager.conf",
 		"/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "/etc/systemd/resolved.conf", "/etc/systemd/resolved.conf.d/*", "/etc/wpa_supplicant/*.conf"},
-		links: []string{"/run/systemd/resolve/*", "/run/NetworkManager/*", "/usr/lib/systemd/resolv.conf"}},
-	{ID: "firewall", Label: "Firewall", files: []string{"/etc/ufw/**", "/etc/default/ufw", "/etc/firewalld/**", "/etc/nftables.conf", "/etc/nftables.d/*"}},
-	{ID: "ssh", Label: "SSH server", files: []string{"/etc/ssh/**", "/etc/systemd/system/ssh.socket.d/*", "/etc/systemd/system/ssh.service.d/*"}, secret: []string{"/etc/ssh/ssh_host_*_key"}},
+		links: []string{"/run/systemd/resolve/*", "/run/NetworkManager/*", "/usr/lib/systemd/resolv.conf"}, use: use{own: true, trial: true, note: "the name of the computer, and connections of ifupdown and NetworkManager that are in use, change at the next start", check: networkCheck, apply: networkUse}},
+	{ID: "firewall", Label: "Firewall", files: []string{"/etc/ufw/**", "/etc/default/ufw", "/etc/firewalld/**", "/etc/nftables.conf", "/etc/nftables.d/*"}, use: use{trial: true, note: "/etc/nftables.conf is checked, and counts from the next start of the computer", check: wallCheck, apply: wallUse}},
+	{ID: "ssh", Label: "SSH server", files: []string{"/etc/ssh/**", "/etc/systemd/system/ssh.socket.d/*", "/etc/systemd/system/ssh.service.d/*"}, secret: []string{"/etc/ssh/ssh_host_*_key"}, use: use{trial: true, apply: sshUse}},
 	{ID: "policies", Label: "Security policies", Help: "sudo, PAM, limits, kernel settings, AppArmor, fail2ban", files: []string{"/etc/sudoers", "/etc/sudoers.d/*", "/etc/pam.d/*", "/etc/security/**", "/etc/login.defs", "/etc/sysctl.conf", "/etc/sysctl.d/*",
-		"/etc/apparmor.d/local/*", "/etc/fail2ban/*.local", "/etc/fail2ban/jail.d/*", "/etc/polkit-1/rules.d/*"}, secret: []string{"/etc/security/opasswd"}, links: []string{"/etc/sysctl.conf", "/usr/lib/sysctl.d/*"}},
+		"/etc/apparmor.d/local/*", "/etc/fail2ban/*.local", "/etc/fail2ban/jail.d/*", "/etc/polkit-1/rules.d/*"}, secret: []string{"/etc/security/opasswd"}, links: []string{"/etc/sysctl.conf", "/usr/lib/sysctl.d/*"}, use: use{trial: true, note: "kernel settings, AppArmor and fail2ban use their files when they start again", check: policyCheck}},
 	{ID: "users", Label: "Users and groups", Help: "accounts of people; missing ones can be added again", data: accounts, dataRE: regexp.MustCompile(`^users\.json$`)},
-	{ID: "docker", Label: "Docker", Help: "settings of the service", files: []string{"/etc/docker/**", "/etc/default/docker", "/etc/systemd/system/docker.service.d/*", "/etc/systemd/system/docker.socket.d/*", "/etc/containerd/config.toml"}, secret: []string{"/etc/docker/key.json", "/etc/docker/*.pem", "/etc/docker/certs.d/*/*.key"}},
+	{ID: "docker", Label: "Docker", Help: "settings of the service", files: []string{"/etc/docker/**", "/etc/default/docker", "/etc/systemd/system/docker.service.d/*", "/etc/systemd/system/docker.socket.d/*", "/etc/containerd/config.toml"}, secret: []string{"/etc/docker/key.json", "/etc/docker/*.pem", "/etc/docker/certs.d/*/*.key"},
+		use: use{note: "Docker uses the settings when it is started again, which stops containers for a moment", check: dockerCheck, reload: true}},
 	{ID: "compose", Label: "Projects of Docker Compose", Help: "the files of projects that Docker knows", more: projects, belongs: composeFile, secret: []string{"**/.env"}},
-	{ID: "libvirt", Label: "libvirt", Help: "settings of the service, networks and storage pools", files: []string{"/etc/libvirt/*.conf", "/etc/libvirt/hooks/**", "/etc/default/libvirt-guests", "/etc/default/libvirtd"}, data: libvirtData("net", "pool"), dataRE: regexp.MustCompile(`^(net|pool)/` + xmlName + `$`)},
+	{ID: "libvirt", Label: "libvirt", Help: "settings of the service, networks and storage pools", files: []string{"/etc/libvirt/*.conf", "/etc/libvirt/hooks/**", "/etc/default/libvirt-guests", "/etc/default/libvirtd"}, data: libvirtData("net", "pool"), dataRE: regexp.MustCompile(`^(net|pool)/` + xmlName + `$`),
+		use: use{note: "libvirt uses changed settings of the service when it is started again"}},
 	{ID: "machines", Label: "Virtual machines", Help: "their definitions, without the disks", data: libvirtData("machine"), dataRE: regexp.MustCompile(`^machine/` + xmlName + `$`)},
-	{ID: "disks", Label: "Disks of virtual machines", Help: "only a list of the backups made under Virtualization", data: disks, dataRE: regexp.MustCompile(`^disks\.json$`)},
-	{ID: "cockpit", Label: "Cockpit", files: []string{"/etc/cockpit/**", "/etc/systemd/system/cockpit.socket.d/*"}, secret: []string{"/etc/cockpit/ws-certs.d/*.key"}},
-	{ID: "desktop", Label: "Desktop settings for everybody", files: []string{"/etc/dconf/**", "/etc/xdg/autostart/*", "/etc/xdg/kdeglobals", "/etc/xdg/kwinrc", "/etc/xdg/xfce4/**", "/etc/xdg/labwc/*", "/etc/default/keyboard", "/etc/default/locale", "/etc/locale.conf"}, links: []string{"/etc/default/locale"}},
-	{ID: "managers", Label: "Login screens", files: []string{"/etc/gdm3/**", "/etc/lightdm/**", "/etc/sddm.conf", "/etc/sddm.conf.d/*", "/etc/greetd/*", "/etc/X11/default-display-manager"}},
+	{ID: "disks", Label: "Disks of virtual machines", Help: "only a list of the backups made under Virtualization", data: disks, dataRE: regexp.MustCompile(`^disks\.json$`), use: use{none: "the disks themselves are in the backups made under Virtualization, and are restored there"}},
+	{ID: "cockpit", Label: "Cockpit", files: []string{"/etc/cockpit/**", "/etc/systemd/system/cockpit.socket.d/*"}, secret: []string{"/etc/cockpit/ws-certs.d/*.key"}, use: use{keep: []string{cockpit.Drop}, check: cockpitCheck, apply: cockpitUse}},
+	{ID: "desktop", Label: "Desktop settings for everybody", files: []string{"/etc/dconf/**", "/etc/xdg/autostart/*", "/etc/xdg/kdeglobals", "/etc/xdg/kwinrc", "/etc/xdg/xfce4/**", "/etc/xdg/labwc/*", "/etc/default/keyboard", "/etc/default/locale", "/etc/locale.conf"}, links: []string{"/etc/default/locale"},
+		use: use{apply: dconfUse}},
+	{ID: "managers", Label: "Login screens", files: []string{"/etc/gdm3/**", "/etc/lightdm/**", "/etc/sddm.conf", "/etc/sddm.conf.d/*", "/etc/greetd/*", "/etc/X11/default-display-manager"}, use: use{note: "the login screen uses the settings at the next start of the computer", check: managerCheck}},
 	{ID: "sessions", Label: "Desktop settings of the users", files: []string{"/var/lib/AccountsService/users/*"}, home: []string{".dmrc", ".xinitrc", ".xsession", ".xprofile", ".config/kdeglobals", ".config/kwinrc", ".config/plasmarc", ".config/plasma-org.kde.plasma.desktop-appletsrc",
-		".config/kglobalshortcutsrc", ".config/mimeapps.list", ".config/user-dirs.dirs", ".config/monitors.xml", ".config/dconf/user", ".config/autostart/*.desktop", ".config/xfce4/xfconf/xfce-perchannel-xml/*.xml", ".config/hypr/*.conf", ".config/sway/config", ".config/i3/config", ".config/labwc/*"}},
-	{ID: "mounts", Label: "Mounted disks", files: []string{"/etc/fstab", "/etc/crypttab"}},
+		".config/kglobalshortcutsrc", ".config/mimeapps.list", ".config/user-dirs.dirs", ".config/monitors.xml", ".config/dconf/user", ".config/autostart/*.desktop", ".config/xfce4/xfconf/xfce-perchannel-xml/*.xml", ".config/hypr/*.conf", ".config/sway/config", ".config/i3/config", ".config/labwc/*"},
+		use: use{note: "users should be logged out. A running session writes its own settings over the restored ones"}},
+	{ID: "mounts", Label: "Mounted disks", files: []string{"/etc/fstab", "/etc/crypttab"}, use: use{own: true, note: "the disks are mounted like this at the next start of the computer", check: mountCheck, reload: true}},
 }
 
 const xmlName = `[A-Za-z0-9_.+-][A-Za-z0-9_.+ -]{0,99}\.xml`
+
+// Restorable tells whether a restore does anything for the area.
+func (a Area) Restorable() bool { return a.use.none == "" }
 
 // All lists the areas.
 func All() []Area { return areas }

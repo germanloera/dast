@@ -347,6 +347,38 @@ func activate(ctx context.Context, env *operation.Env, p PortParams) error {
 	return errors.Join(errs...)
 }
 
+// Reload makes the server use files that came from a backup, and waits until
+// it answers. A server that was switched off stays off.
+func Reload(ctx context.Context, env *operation.Env) error {
+	if _, err := tool(ctx, env, "-t"); err != nil {
+		return fmt.Errorf("the SSH server does not accept the configuration: %w", err)
+	}
+	s, err := server(ctx, env)
+	if err != nil {
+		return err
+	}
+	on := func(unit string) bool {
+		if !env.FS.Exists("/run/systemd/system") {
+			return false
+		}
+		_, err := env.Run.Run(ctx, execx.Cmd{Name: "systemctl", Args: []string{"is-enabled", "--quiet", unit}})
+		return err == nil
+	}
+	// A step before may have failed halfway, so what should run counts too.
+	socket := s.socket || on("ssh.socket")
+	if !socket && !s.unit.Running() && !on("ssh.service") {
+		return nil
+	}
+	cfg, err := Effective(ctx, env, "")
+	if err != nil {
+		return err
+	}
+	if err := activate(ctx, env, PortParams{Socket: socket, Running: s.unit.Running()}); err != nil {
+		return err
+	}
+	return allAnswer(ctx, env, cfg.Ports())
+}
+
 func (c *port) Apply(ctx context.Context, env *operation.Env) error {
 	for _, f := range []string{PortFile, SocketFile} {
 		text, ok := c.files[f]

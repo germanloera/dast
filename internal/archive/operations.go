@@ -15,18 +15,18 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/germanloera/dast/internal/buildinfo"
-	"github.com/germanloera/dast/internal/fsx"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/ui"
 )
 
 // Operation IDs.
 const (
-	ListID   = "archive.list"
-	CheckID  = "archive.check"
-	CreateID = "archive.create"
-	DeleteID = "archive.delete"
+	ListID    = "archive.list"
+	CheckID   = "archive.check"
+	CreateID  = "archive.create"
+	DeleteID  = "archive.delete"
+	CompareID = "archive.compare"
+	RestoreID = "archive.restore"
 )
 
 // Registry returns the operations of this package.
@@ -41,8 +41,12 @@ func Registry() operation.Registry {
 				return a.Manifest, err
 			}}
 		}),
-		CreateID: operation.Build(func(p CreateParams) operation.Operation { return &create{p: p} }),
-		DeleteID: operation.Build(func(p DeleteParams) operation.Operation { return &remove{p: p} }),
+		CompareID: operation.Build(func(p RestoreParams) operation.Operation {
+			return &reading{id: CompareID, run: func(ctx context.Context, env *operation.Env) (any, error) { return Compare(ctx, env, p) }}
+		}),
+		RestoreID: operation.Build(func(p RestoreParams) operation.Operation { return &restore{p: p} }),
+		CreateID:  operation.Build(func(p CreateParams) operation.Operation { return &create{p: p} }),
+		DeleteID:  operation.Build(func(p DeleteParams) operation.Operation { return &remove{p: p} }),
 	}
 }
 
@@ -274,10 +278,7 @@ func space(env *operation.Env) (int64, error) {
 }
 
 func (c *create) Apply(_ context.Context, env *operation.Env) error {
-	now := env.Now().UTC().Truncate(time.Second)
-	c.a.Version, c.a.ID, c.a.Created = format, now.Format("20060102T150405Z")+"-"+fsx.RandomID(4), now
-	c.a.Reason, c.a.DAST = c.p.Reason, buildinfo.Version
-	c.a.Host, c.a.Machine, c.a.System = clean(env.FS.ReadString("/proc/sys/kernel/hostname")), machine(env), distribution(env)
+	stamp(env, &c.a, c.p.Reason)
 	c.id = c.a.ID
 	return store(env, c.a)
 }

@@ -347,7 +347,7 @@ func (a *App) backups() {
 	for {
 		n, ok := a.UI.Menu("Backup & Restore", "Backups are kept in /var/lib/dast/backups and only root can read them.",
 			[]ui.Item{{Label: "Create a backup", Detail: "single files"}, {Label: "Show and restore backups", Detail: "also those that DAST makes before a change"},
-				{Label: "Back up areas of this computer", Detail: "in one file, for moving or a fresh start"}, {Label: "Backups of areas", Detail: "look at them, delete them"}}, "Back")
+				{Label: "Back up areas of this computer", Detail: "in one file, for moving or a fresh start"}, {Label: "Backups of areas", Detail: "compare, restore, delete"}}, "Back")
 		if !ok {
 			return
 		}

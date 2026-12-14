@@ -1,7 +1,6 @@
 package archive
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,7 +27,7 @@ func signingKeys(_ context.Context, env *operation.Env) (out, notes []string, er
 		for _, e := range f.Entries {
 			for _, k := range strings.FieldsFunc(e.SignedBy, func(r rune) bool { return r == ',' || r == ' ' }) {
 				// Those of packages come with the package.
-				if match("/usr/share/keyrings/*", k) && !owned(env, k) {
+				if match("/usr/share/keyrings/*", k) && !owners(env, []string{k})[k] {
 					out = append(out, k)
 				} else if strings.HasPrefix(k, "/") && !strings.HasPrefix(k, "/etc/apt/") && !match("/usr/share/keyrings/*", k) {
 					notes = append(notes, "the key "+clean(k)+" is in an unusual place and was left out")
@@ -37,17 +36,6 @@ func signingKeys(_ context.Context, env *operation.Env) (out, notes []string, er
 		}
 	}
 	return out, notes, nil
-}
-
-// owned tells whether a package brought a file.
-func owned(env *operation.Env, p string) bool {
-	for _, l := range env.FS.Glob("/var/lib/dpkg/info/*.list") {
-		b, _ := env.FS.ReadFile(l)
-		if bytes.Contains(b, []byte("\n"+p+"\n")) {
-			return true
-		}
-	}
-	return false
 }
 
 // --- Docker Compose

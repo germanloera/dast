@@ -112,6 +112,11 @@ func (a *App) areaBackup(i archive.Info) {
 				a.UI.Show(areaDocument(x))
 			}
 		})
+		for _, x := range archive.All() {
+			if slices.Contains(i.Areas, x.ID) && x.Restorable() {
+				m.add("Restore: "+x.Label, "compare first", func() { a.restoreArea(i, x) })
+			}
+		}
 		m.add("Delete", "", func() {
 			o, ok := a.change(archive.DeleteID, "Delete", archive.DeleteParams{IDs: []string{i.ID}})
 			gone = ok && o != nil && o.Error == ""
@@ -120,6 +125,62 @@ func (a *App) areaBackup(i archive.Info) {
 			return
 		}
 	}
+}
+
+// restoreArea shows what is different, and restores one area.
+func (a *App) restoreArea(i archive.Info, x archive.Area) {
+	p := archive.RestoreParams{ID: i.ID, Area: x.ID}
+	for {
+		c, ok := query[archive.Comparison](a, archive.CompareID, p)
+		if !ok {
+			return
+		}
+		gone := 0
+		for _, o := range c.Only {
+			if o.What == "stays" {
+				gone++
+			}
+		}
+		var m menuItems
+		m.add("Show the differences", fmt.Sprintf("%d different, %d the same, %d only here", len(c.Changes), c.Same, len(c.Only)), func() { a.UI.Show(comparison(x, c)) })
+		if len(c.Changes) > 0 {
+			m.add("Restore what is in the backup", "other files stay", func() { a.change(archive.RestoreID, "Restore", p) })
+		}
+		if gone > 0 {
+			m.add("Restore and remove the rest", fmt.Sprintf("also removes %d files that are not in the backup", gone), func() {
+				q := p
+				q.Exact = true
+				a.change(archive.RestoreID, "Restore", q)
+			})
+		}
+		if !a.choose(x.Label, "The backup of "+i.Created.Local().Format("2006-01-02 15:04")+" beside this computer.", m) {
+			return
+		}
+	}
+}
+
+func comparison(x archive.Area, c archive.Comparison) ui.Document {
+	d := ui.Document{Title: x.Label + ": differences"}
+	first := ui.Block{Notes: c.Notes}
+	first.Add("The same", "%d", c.Same)
+	first.Add("Different or missing", "%d", len(c.Changes))
+	first.Add("Only on this computer", "%d", len(c.Only))
+	d.Blocks = append(d.Blocks, first)
+	for _, l := range c.Changes {
+		b := ui.Block{Heading: l.Path, Notes: append([]string{l.What}, l.Lines...)}
+		if len(l.Lines) > 0 {
+			b.Notes[0] += " (- is removed by a restore, + is added)"
+		}
+		d.Blocks = append(d.Blocks, b)
+	}
+	if len(c.Only) > 0 {
+		b := ui.Block{Heading: "Only on this computer"}
+		for _, o := range c.Only {
+			b.Notes = append(b.Notes, o.Path+": "+o.What)
+		}
+		d.Blocks = append(d.Blocks, b)
+	}
+	return d
 }
 
 func areaDocument(m archive.Manifest) ui.Document {

@@ -1,0 +1,178 @@
+//go:build vmtest && maintenance
+
+package vm
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/germanloera/dast/internal/archive"
+	"github.com/germanloera/dast/internal/operation"
+	"github.com/germanloera/dast/internal/permissions"
+)
+
+func (m *machine) compared(id, area string) archive.Comparison {
+	m.t.Helper()
+	return ask[archive.Comparison](m, archive.CompareID, archive.RestoreParams{ID: id, Area: area})
+}
+
+// upkeepRestore changes something in every area that works without further
+// programs, and brings it back.
+func upkeepRestore(m *machine) {
+	debian := m.debian()
+	m.sh("root", `exec 2>&1; export DEBIAN_FRONTEND=noninteractive
+mkdir -p /etc/dast/patterns /etc/dconf/db/local.d /etc/cockpit /etc/docker /etc/sysctl.d /etc/lightdm /home/alice/.config /etc/netplan
+echo '# one' > /etc/dast/patterns/one.yml; echo '[org/gnome]' > /etc/dconf/db/local.d/00-x; printf '[WebService]\nLoginTo = false\n' > /etc/cockpit/cockpit.conf
+echo '{"log-driver":"json-file"}' > /etc/docker/daemon.json; echo 'vm.swappiness=10' > /etc/sysctl.d/90-x.conf; printf '[Seat:*]\n' > /etc/lightdm/lightdm.conf
+printf '[x]\n' > /home/alice/.config/kwinrc; chown -R alice:alice /home/alice/.config; chmod 600 /home/alice/.config/kwinrc
+echo '%alice ALL=(ALL) /bin/true' > /etc/sudoers.d/90-x; chmod 440 /etc/sudoers.d/90-x`)
+	if debian {
+		m.sh("root", "exec 2>&1; DEBIAN_FRONTEND=noninteractive apt-get -qq -y install ufw >/dev/null")
+	}
+	m.sh("root", "ufw allow 22/tcp; ufw allow 2222/tcp; ufw allow 8123/tcp; ufw --force enable")
+	id := m.saveAreas(archive.CreateParams{Areas: allAreas(), Reason: "all"})
+	for _, a := range archive.All() {
+		if a.Restorable() {
+			if c := m.compared(id, a.ID); len(c.Changes) > 0 {
+				m.t.Errorf("%s differs at once: %+v", a.ID, c.Changes)
+			}
+		}
+	}
+	// Meta data count as well as contents.
+	all := "cd /etc; for i in hosts dast/patterns/one.yml apt/apt.conf.d/90-x ufw/user.rules ssh/sshd_config sysctl.d/90-x.conf docker/daemon.json cockpit/cockpit.conf dconf/db/local.d/00-x lightdm/lightdm.conf fstab sudoers.d/90-x; do [ -e $i ] && stat -c '%n %a %U:%G' $i && sha256sum $i; done; stat -c '%n %a %U:%G' /home/alice/.config/kwinrc; cat /home/alice/.config/kwinrc"
+	before := m.sh("root", all)
+	m.sh("root", `echo x >> /etc/hosts; rm -r /etc/dast; echo 'APT::X "1";' > /etc/apt/apt.conf.d/91-new; echo 'X11Forwarding no # x' >> /etc/ssh/sshd_config; chmod 600 /etc/sysctl.d/90-x.conf; echo '{}' > /etc/docker/daemon.json
+chown alice /etc/cockpit/cockpit.conf; rm /etc/dconf/db/local.d/00-x; echo x > /etc/lightdm/lightdm.conf; echo '# x' >> /etc/fstab; rm /etc/sudoers.d/90-x; echo other > /home/alice/.config/kwinrc; ufw delete allow 8123/tcp; ufw allow 9999/tcp`)
+	for _, a := range []string{"network", "profiles", "apt", "firewall", "ssh", "policies", "docker", "cockpit", "desktop", "managers", "sessions", "mounts"} {
+		c := m.compared(id, a)
+		if a != "apt" && len(c.Changes) == 0 {
+			m.t.Errorf("%s: no difference seen", a)
+		}
+		p := archive.RestoreParams{ID: id, Area: a, Exact: a == "apt"}
+		o := m.want(archive.RestoreID, p, operation.Done)
+		trial := slices.Contains([]string{"network", "firewall", "ssh", "policies"}, a)
+		if (o.Trial != nil) != trial {
+			m.t.Errorf("%s: trial %v", a, o.Trial)
+		}
+		if trial {
+			m.keep()
+		}
+		if c := m.compared(id, a); len(c.Changes) > 0 {
+			m.t.Errorf("%s differs after the restore: %+v", a, c.Changes)
+		}
+	}
+	if now := m.sh("root", all); now != before {
+		m.t.Errorf("not as before:\n%s\n%s", before, now)
+	}
+	m.gives("ls /etc/apt/apt.conf.d/91-new 2>/dev/null || true", "")
+	if s := m.sh("root", "ufw status"); !strings.Contains(s, "8123") || strings.Contains(s, "9999") || !strings.Contains(s, "Status: active") {
+		m.t.Error(s)
+	}
+
+	// What the programs refuse returns at once, also in the home of a user.
+	m.sh("root", "echo 'PubkeyAuthentication maybe' > /etc/ssh/sshd_config.d/99-bad.conf; echo 'this is wrong(' > /etc/sudoers.d/99-bad; chmod 440 /etc/sudoers.d/99-bad; echo '{ no' > /etc/docker/daemon.json")
+	bad := m.saveAreas(archive.CreateParams{Areas: []string{"ssh", "policies"}})
+	m.sh("root", "rm /etc/ssh/sshd_config.d/99-bad.conf /etc/sudoers.d/99-bad")
+	m.want(archive.RestoreID, archive.RestoreParams{ID: bad, Area: "ssh"}, operation.RolledBack)
+	m.want(archive.RestoreID, archive.RestoreParams{ID: bad, Area: "policies"}, operation.RolledBack)
+	m.gives("ls /etc/ssh/sshd_config.d/99-bad.conf /etc/sudoers.d/99-bad 2>/dev/null || true; sudo -l -U alice | grep -c bin/true", "1")
+
+	// Nobody confirms a port that does not fit: the old one returns.
+	m.sh("root", "echo 'Port 2200' > /etc/ssh/sshd_config.d/10-port.conf")
+	far := m.saveAreas(archive.CreateParams{Areas: []string{"ssh"}})
+	m.sh("root", "rm /etc/ssh/sshd_config.d/10-port.conf")
+	m.want(archive.RestoreID, archive.RestoreParams{ID: far, Area: "ssh"}, operation.Done)
+	m.gives("for i in $(seq 10); do ss -Hltn 'sport = :2200' | grep -q . && echo open && exit; sleep 1; done", "open")
+	m.timeout()
+	m.gives("ls /etc/ssh/sshd_config.d/10-port.conf 2>/dev/null || true; ss -Hltn 'sport = :2200'; ss -Hltn 'sport = :22' | grep -q . && echo 22", "22")
+
+	// A user who puts a link in the way reaches nothing.
+	m.sh("root", "echo other > /home/alice/.config/kwinrc; mkdir /etc/victim; echo precious > /etc/victim/kwinrc")
+	r, resp := m.plan(archive.RestoreID, archive.RestoreParams{ID: id, Area: "sessions"})
+	m.sh("alice", "mv ~/.config ~/old; ln -s /etc/victim ~/.config")
+	r.Action, r.Confirm = permissions.ActionExecute, operation.Confirmation{Digest: resp.Plan.Digest()}
+	if o := m.call(r).Outcome; o == nil || o.Status != operation.Refused {
+		m.t.Errorf("%+v", o)
+	}
+	m.gives("cat /etc/victim/kwinrc; ls /etc/victim | wc -l; stat -c %U /etc/victim", "precious\n1\nroot")
+}
+
+// upkeepPeople restores accounts on a computer that does not know them, and
+// plays another computer.
+func upkeepPeople(m *machine) {
+	m.sh("root", `groupadd -g 4321 club; useradd -m -u 4322 -G club,sudo -c "Carol C" -s /bin/bash carol; useradd -m -u 4323 dave`)
+	m.sh("root", "printf 'carol:planted-Login-7\\n' | chpasswd")
+	shadow := m.sh("root", "getent shadow carol | cut -d: -f2")
+	with := m.saveAreas(archive.CreateParams{Areas: []string{"users", "ssh", "network", "apt", "mounts"}, Secrets: true})
+	without := m.saveAreas(archive.CreateParams{Areas: []string{"users", "ssh"}})
+	files := "cat /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/subuid /etc/subgid | sha256sum; ls /home"
+	m.sh("root", `userdel -r carol 2>/dev/null; userdel -r dave 2>/dev/null; groupdel club; echo 00000000000000000000000000000001 > /etc/machine-id; useradd -m -u 4323 erin; echo '# x' >> /etc/hosts; echo '# x' >> /etc/fstab; echo '# x' >> /etc/ssh/sshd_config; hostname other`)
+	before := m.sh("root", files)
+	for _, a := range []string{"network", "mounts"} {
+		m.refused(archive.RestoreID, archive.RestoreParams{ID: with, Area: a}, "does not fit another one")
+	}
+	if l := ask[[]archive.Info](m, archive.ListID, struct{}{}); !l[0].Other {
+		m.t.Errorf("%+v", l)
+	}
+	text, _ := m.planText(archive.RestoreID, archive.RestoreParams{ID: with, Area: "users"})
+	m.contains(text, "carol becomes an administrator", "another computer", "dave gets a new number, because 4323", "dave has no password", "carol gets the password from the backup")
+	if strings.Contains(text, strings.TrimSpace(shadow)) {
+		m.t.Error("the plan shows a hash")
+	}
+
+	// Something fails halfway: nothing of it stays.
+	m.sh("root", "mv /usr/sbin/chpasswd /usr/sbin/chpasswd.real; printf '#!/bin/sh\\nexit 1\\n' > /usr/sbin/chpasswd; chmod 755 /usr/sbin/chpasswd")
+	m.want(archive.RestoreID, archive.RestoreParams{ID: with, Area: "users"}, operation.RolledBack)
+	if now := m.sh("root", files); now != before {
+		m.t.Errorf("not as before:\n%s\n%s", before, now)
+	}
+	m.sh("root", "mv /usr/sbin/chpasswd.real /usr/sbin/chpasswd")
+
+	m.want(archive.RestoreID, archive.RestoreParams{ID: with, Area: "users"}, operation.Done)
+	m.gives("id -u carol; id -Gn carol | tr ' ' '\\n' | sort | xargs; getent group club | cut -d: -f3; stat -c %U /home/carol /home/dave; getent passwd carol | cut -d: -f5; [ $(id -u dave) != 4323 ] && echo new", "4322\ncarol club sudo\n4321\ncarol\ndave\nCarol C\nnew")
+	if m.sh("root", "getent shadow carol | cut -d: -f2") != shadow {
+		m.t.Error("the password is another one")
+	}
+	if c := m.compared(with, "users"); len(c.Changes) > 0 {
+		m.t.Errorf("%+v", c)
+	}
+	if strings.Contains(m.sh("root", "journalctl --no-pager -o cat; cat /var/log/dast/dast.log"), strings.TrimSpace(shadow)) {
+		m.t.Error("a log holds a hash")
+	}
+
+	// The private host keys are not in the backup, so the public ones stay too.
+	keys := m.sh("root", "cat /etc/ssh/ssh_host_*")
+	text, _ = m.planText(archive.RestoreID, archive.RestoreParams{ID: without, Area: "ssh"})
+	m.contains(text, "holds secrets. It stays as it is here")
+	m.want(archive.RestoreID, archive.RestoreParams{ID: without, Area: "ssh"}, operation.Done)
+	m.keep()
+	if m.sh("root", "cat /etc/ssh/ssh_host_*") != keys {
+		m.t.Error("the host keys changed")
+	}
+}
+
+// upkeepRestoreScreens goes through the screens.
+func upkeepRestoreScreens(m *machine) {
+	m.sh("root", "mkdir -p /etc/dast/patterns; echo one > /etc/dast/patterns/one.yml")
+	m.saveAreas(archive.CreateParams{Areas: []string{"profiles", "desktop"}, Reason: "with a name"})
+	m.sh("root", "echo two > /etc/dast/patterns/one.yml")
+	x := m.interactive("alice", "xterm", "dast --text")
+	x.answer("Choice: ", menu("Backup & Restore"))
+	x.item("Backups of areas")
+	x.answer("assword", password)
+	x.expect("with a name")
+	x.answer("Choice: ", "1")
+	x.item("Restore: Patterns and desktop profiles")
+	x.item("Show the differences")
+	x.page("- two")
+	x.page("+ one")
+	x.page("Press Enter to go back: ")
+	x.send("\r")
+	x.item("Restore what is in the backup")
+	x.page("/etc/dast/patterns/one.yml")
+	x.page("Type yes to continue")
+	x.send("yes\r")
+	x.page("Press Enter to go back: ")
+	x.stop()
+	m.gives("cat /etc/dast/patterns/one.yml", "one")
+}
