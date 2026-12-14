@@ -29,6 +29,7 @@ var upkeepSteps = []upkeepStep{
 	{"ssh socket", upkeepSocket}, {"ssh port in the screens", upkeepPortScreens},
 	{"cockpit", upkeepCockpit}, {"cockpit and a firewall", upkeepCockpitWall}, {"cockpit without dast", upkeepCockpitOwn},
 	{"audit", upkeepAudit}, {"audit of a computer in order", upkeepAuditGood}, {"without systemd", upkeepWithoutSystemd},
+	{"backups of areas", upkeepAreas},
 }
 
 func TestMaintenance(t *testing.T) {

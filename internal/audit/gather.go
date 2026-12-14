@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/germanloera/dast/internal/archive"
 	"github.com/germanloera/dast/internal/authlog"
 	"github.com/germanloera/dast/internal/cockpit"
 	"github.com/germanloera/dast/internal/detection"
@@ -333,6 +334,15 @@ func walk(env *operation.Env, p string, f func(string) bool) error {
 // --- backups
 
 func saved(env *operation.Env) (out []Saved, err error) {
+	areas, err := archive.List(env)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range areas {
+		if a.Damaged == "" && !a.Other {
+			out = append(out, Saved{a.Created, strings.Join(a.Areas, ", ")})
+		}
+	}
 	l, err := env.Backups.List()
 	if err != nil {
 		return nil, err

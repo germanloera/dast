@@ -345,16 +345,13 @@ var presets = []preset{
 
 func (a *App) backups() {
 	for {
-		n, ok := a.UI.Menu("Backup & Restore", "Backups hold files from /etc. They are kept in /var/lib/dast/backups and only root can read them.",
-			[]ui.Item{{Label: "Create a backup"}, {Label: "Show and restore backups"}}, "Back")
+		n, ok := a.UI.Menu("Backup & Restore", "Backups are kept in /var/lib/dast/backups and only root can read them.",
+			[]ui.Item{{Label: "Create a backup", Detail: "single files"}, {Label: "Show and restore backups", Detail: "also those that DAST makes before a change"},
+				{Label: "Back up areas of this computer", Detail: "in one file, for moving or a fresh start"}, {Label: "Backups of areas", Detail: "look at them, delete them"}}, "Back")
 		if !ok {
 			return
 		}
-		if n == 0 {
-			a.createBackup()
-		} else {
-			a.listBackups()
-		}
+		[]func(){a.createBackup, a.listBackups, a.backupAreas, a.areaBackups}[n]()
 	}
 }
 

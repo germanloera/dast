@@ -1,0 +1,162 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/germanloera/dast/internal/archive"
+	"github.com/germanloera/dast/internal/ui"
+)
+
+const areasIntro = "A backup of areas is one file. It can be restored area by area, also on another computer."
+
+func areaLabels(ids []string) string {
+	var l []string
+	for _, a := range archive.All() {
+		if slices.Contains(ids, a.ID) {
+			l = append(l, a.Label)
+		}
+	}
+	return orNone(l)
+}
+
+// backupAreas makes a backup.
+func (a *App) backupAreas() {
+	all := archive.All()
+	items, on := make([]ui.Item, len(all)), make([]bool, len(all))
+	for i, x := range all {
+		items[i], on[i] = ui.Item{Label: x.Label, Detail: x.Help}, true
+	}
+	on, ok := a.UI.Checklist("Back up areas", areasIntro+" Choose what to save.", items, on)
+	if !ok {
+		return
+	}
+	p := archive.CreateParams{}
+	for i := range on {
+		if on[i] {
+			p.Areas = append(p.Areas, all[i].ID)
+		}
+	}
+	if len(p.Areas) == 0 {
+		return
+	}
+	v, ok := a.UI.Form("Back up areas", "", []ui.Field{
+		{Label: "Description", Value: "Settings of this computer"},
+		{Label: "Include secrets", Value: "no", Options: []string{"no", "yes"}, Help: "private keys, password hashes and passwords of networks. Without them the plan names every file that is left out"},
+	})
+	if ok {
+		p.Reason, p.Secrets = v[0], v[1] == "yes"
+		a.change(archive.CreateID, "Back up", p)
+	}
+}
+
+// areaBackups shows the backups of areas.
+func (a *App) areaBackups() {
+	for {
+		l, ok := query[[]archive.Info](a, archive.ListID, struct{}{})
+		if !ok {
+			return
+		}
+		if len(l) == 0 {
+			a.message("Backups of areas", "There are no backups of areas yet.")
+			return
+		}
+		var m menuItems
+		for _, i := range l {
+			if i.Damaged != "" {
+				m.add(i.ID, "DAMAGED", func() { a.damagedBackup(i) })
+				continue
+			}
+			d := fmt.Sprintf("%d areas, %d files, %s  %s", len(i.Areas), i.Files, ui.Bytes(uint64(i.Size)), i.Reason)
+			if i.Other {
+				d = "of " + i.Host + ", " + d
+			}
+			m.add(i.Created.Local().Format("2006-01-02 15:04:05"), d, func() { a.areaBackup(i) })
+		}
+		m.add("Delete old backups", "keep only the newest ones", a.thinBackups)
+		if !a.choose("Backups of areas", areasIntro, m) {
+			return
+		}
+	}
+}
+
+func (a *App) damagedBackup(i archive.Info) {
+	var m menuItems
+	m.add("Delete", "", func() { a.change(archive.DeleteID, "Delete", archive.DeleteParams{IDs: []string{i.ID}}) })
+	a.choose("Damaged backup", capital(i.Damaged)+".", m)
+}
+
+func (a *App) thinBackups() {
+	v, ok := a.UI.Form("Delete old backups", "Backups of other computers and damaged ones are not touched.", []ui.Field{{Label: "How many to keep", Value: "10", Check: func(s string) error {
+		if n, err := strconv.Atoi(s); err != nil || n < 1 || n > 1000 {
+			return errors.New("enter a number from 1 to 1000")
+		}
+		return nil
+	}}})
+	if ok {
+		n, _ := strconv.Atoi(v[0])
+		a.change(archive.DeleteID, "Delete", archive.DeleteParams{Keep: n})
+	}
+}
+
+// areaBackup is the screen of one backup.
+func (a *App) areaBackup(i archive.Info) {
+	gone := false
+	for !gone {
+		var m menuItems
+		m.add("What is in it", "", func() {
+			if x, ok := query[archive.Manifest](a, archive.CheckID, archive.NameParams{ID: i.ID}); ok {
+				a.UI.Show(areaDocument(x))
+			}
+		})
+		m.add("Delete", "", func() {
+			o, ok := a.change(archive.DeleteID, "Delete", archive.DeleteParams{IDs: []string{i.ID}})
+			gone = ok && o != nil && o.Error == ""
+		})
+		if !a.choose("Backup "+i.ID, areaLabels(i.Areas), m) {
+			return
+		}
+	}
+}
+
+func areaDocument(m archive.Manifest) ui.Document {
+	var b ui.Block
+	b.Add("Created", "%s", m.Created.Local().Format("2006-01-02 15:04:05 MST"))
+	b.Add("Description", "%s", orDash(m.Reason))
+	b.Add("Computer", "%s, %s", orUnknown(m.Host), orUnknown(m.System))
+	b.Add("Version of DAST", "%s", orUnknown(m.DAST))
+	b.Add("Secrets", "%s", map[bool]string{true: "included, unencrypted", false: "left out"}[m.Secrets])
+	b.Add("Size", "%d files, %s", len(m.Entries), ui.Bytes(uint64(m.Size())))
+	b.Notes = []string{"every file was compared with its checksum just now"}
+	d := ui.Document{Title: "Backup " + m.ID, Blocks: []ui.Block{b}}
+	for _, p := range m.Parts {
+		x := ui.Block{Heading: areaLabels([]string{p.Area})}
+		for _, e := range m.Entries {
+			if e.Area == p.Area {
+				x.Add(strings.TrimPrefix(e.Path, "/"), "%s", savedText(e))
+			}
+		}
+		for _, f := range p.Left {
+			x.Notes = append(x.Notes, "left out because of secrets: "+f)
+		}
+		x.Notes = append(x.Notes, p.Notes...)
+		if len(x.Facts) == 0 {
+			x.Notes = append(x.Notes, "nothing was there to save")
+		}
+		d.Blocks = append(d.Blocks, x)
+	}
+	return d
+}
+
+func savedText(e archive.Entry) string {
+	switch {
+	case e.Kind == archive.Symlink:
+		return "link to " + e.Target
+	case e.Secret:
+		return ui.Bytes(uint64(e.Size)) + ", secret"
+	}
+	return ui.Bytes(uint64(e.Size))
+}

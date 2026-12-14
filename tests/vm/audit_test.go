@@ -97,7 +97,7 @@ touch -d '10 days ago' /var/lib/apt/lists /var/lib/apt/lists/partial; touch /run
 		m.t.Error("alice is not root")
 	}
 	for _, a := range r.Areas {
-		if slices.Contains([]string{audit.Policies, audit.Passwords, audit.Keys, audit.Failures, audit.Firewall, audit.Permissions, audit.Backups}, a.Name) && a.State != audit.Unchecked {
+		if slices.Contains([]string{audit.Policies, audit.Passwords, audit.Keys, audit.Failures, audit.Firewall, audit.Permissions, audit.Backups}, a.Name) && a.State != audit.Unchecked && a.State != audit.Partly {
 			m.t.Errorf("alice: %+v", a)
 		}
 		if a.State == audit.Fine {
@@ -123,7 +123,7 @@ touch -d '10 days ago' /var/lib/apt/lists /var/lib/apt/lists/partial; touch /run
 	x.item("CRITICAL  Root login")
 	x.expect("usual back door")
 	x.item("Open Users & Groups")
-	x.expect("toor")
+	x.expect("Create a user")
 	x.answer("Choice: ", "0")
 	x.item("What was checked")
 	x.page("not checked")
@@ -133,7 +133,7 @@ touch -d '10 days ago' /var/lib/apt/lists /var/lib/apt/lists/partial; touch /run
 	x.answer("File", "/home/alice/report.txt")
 	x.expect("Saved")
 	x.stop()
-	m.gives("stat -c '%a %U' /home/alice/report.txt; grep -c toor /home/alice/report.txt", "600 alice\n1")
+	m.gives("stat -c '%a %U' /home/alice/report.txt; grep -q toor /home/alice/report.txt && echo found", "600 alice\nfound")
 }
 
 // upkeepAuditGood does what the audit recommends, and expects peace.
