@@ -18,6 +18,7 @@
 - file transfers with SFTP and SCP in both directions: connections that break at many points, cancelling, full disks, planted links, targets that appear meanwhile, and servers that send false names, sizes or content
 - brute force protection: forged log lines, crafted user names, exceptions, growing block times, lost firewall rules and restarts
 - Docker: a small Engine inside the test answers over a socket; hidden ways to system directories, values of variables in plans and errors, damaged settings, ranges in use, Compose files that ask for too much
+- virtual machines: definitions with unknown parts, the disk for cloud-init, password scrambling against a published example, ranges of addresses, what stands against a move, downloads from a server inside the test, and harmful output on the console, cut at every place
 - desktops on a simulated computer with packages that depend on each other: installation, failure, defaults in all three login managers, a choice for one login, shutdown in between, removal down to the exact list of packages, profiles
 - the screens in both interfaces, from menu to finished change
 
@@ -134,6 +135,29 @@ Packages are kept in `~/.cache/dast-test`. APT checks them against the signed li
 
 The check for changed files skips places the system writes to by itself, such as the journal, package caches and the time service.
 
+### Virtual machines
+
+`make test-virt` starts machines inside of the virtual machines, so this computer must allow nested virtualization. Most of them run the kernel of the distribution with a BusyBox that answers on the serial console: what DAST did is compared with `virsh dumpxml` and with what the system inside sees.
+
+| Test | Shows that |
+|---|---|
+| installation | KVM, QEMU and libvirt are installed and answer; nobody joins a group; looking does not start a stopped service |
+| networks | Closed networks and NAT, fixed addresses, names, bridges with VLAN tags; addresses that are in use are refused |
+| pools | Directories, filesystems and LVM; disks are made, enlarged, copied in and deleted; those in use are refused |
+| creation | Each option of the wizard arrives: processors, memory, disks, UEFI, Secure Boot, TPM, networks, start order. A cloud image starts with the chosen user, and the password is stored only scrambled |
+| failed creation | If QEMU or LVM fails in the middle, no file, machine or network card is left |
+| actions, changes | Every action; changes now and for the next start; unknown parts stay; a change by somebody else stops DAST |
+| disks, network cards | Adding and removing while the machine runs; a move to a full disk leaves everything as it was |
+| firmware | From BIOS to UEFI, Secure Boot and back, with and without TPM |
+| screens and passwords | A screen cannot be reached from another address until it is opened. The password is searched for on the whole system |
+| snapshots | With and without memory; a file inside shows that the old state is back |
+| deletion | Disks that others need stay, also if they are linked or based on |
+| copies, backups | Copies have their own identity; a backup of a running machine is restored; a changed byte is found |
+| download | Wrong checksums, unencrypted detours and images that point to other files leave nothing behind |
+| person | Wizard, console and deletion through both interfaces, with a password for sudo. Harmful output does not reach the terminal |
+| with Docker | Containers and machines reach the outside side by side, also after a restart; neither takes the addresses of the other |
+| move | From Debian to Ubuntu and back, through the screens: a missing network, a fault at the very end, content, UEFI settings and TPM. A TPM that the older system cannot read is refused before anything is sent. |
+
 ## Not tested
 
 - **Real Wi-Fi adapters:** only simulated ones were used. Company logins (802.1X) can be used if NetworkManager has them stored, but that was not tried.
@@ -165,4 +189,10 @@ The check for changed files skips places the system writes to by itself, such as
 - **Pantheon:** Debian and Ubuntu do not offer it, so it was never installed.
 - **LXDM, XDM, WDM, SLiM and greetd:** recognised and can be made the default, but not tried on a running system. DAST cannot set their default desktop.
 - **Desktops without systemd:** not tried.
-- **Libvirt and Cockpit:** the test machines have neither. Detection of libvirt was compared by hand on one Debian 13 desktop.
+- **Cockpit:** the test machines do not have it.
+- **Windows as a guest:** the wizard chooses settings for it, but it was never installed.
+- **libvirt with one service for each part:** recognised in tests on a simulated computer only. Debian and Ubuntu use a single service.
+- **Installers of distributions:** machines were started from a small test CD and from a cloud image, not through a whole installation.
+- **SPICE:** set up only where QEMU has it, which needs a package of its own. The test machines do not have that.
+- **Large memory pages, the guest agent and many processors:** DAST's settings were checked, not their effect in a guest.
+- **Not offered for virtual machines:** handing over graphics cards and other devices, moving a running machine, snapshots of a running machine without its memory, Xen, LXC, clusters, drivers for Windows, and networks with IPv6.

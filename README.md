@@ -2,7 +2,7 @@
 
 DAST is a system administration tool for Debian, Ubuntu and their derivatives, inspired by openSUSE's YaST. It is one static executable that runs in any terminal: locally, over SSH or on a serial console. It needs no runtime, interpreter or extra library.
 
-**This is an early version.** It covers the daily administration of a computer, its network and firewall, containers, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
+**This is an early version.** It covers the daily administration of a computer, its network and firewall, containers, virtual machines, secure access to it, copying files between computers, and desktop environments. See [what works](#what-works-today) and [what does not yet](#not-implemented-yet).
 
 ## What works today
 
@@ -17,6 +17,7 @@ DAST is a system administration tool for Debian, Ubuntu and their derivatives, i
 | Hardware & Drivers | See every device with its driver, devices that do not work and why; install missing firmware; install the NVIDIA driver of the distribution, with a check at the next start and a way back; prepare a key for Secure Boot |
 | Storage Management | See disks, partitions, RAID, LVM, encryption and mounts; read the health of disks and test them; mount at every start; partition and format disks that are not in use; make volume groups and mirrors, replace a failed disk, enlarge filesystems |
 | Docker Management | Install Docker and Compose from the distribution; see containers, images, volumes and networks; create, start, stop, limit and remove containers; read and follow their messages; download images; start and update Compose projects; change Docker's settings with a way back; check everything for security problems |
+| Virtualization | Install KVM, QEMU and libvirt from the distribution; create virtual machines from a CD, a cloud image, an existing disk or the network, with UEFI, Secure Boot, TPM and cloud-init; start, stop, pause, change, copy and delete them; use their text console inside DAST; make snapshots and backups; manage networks, storage pools and disks; move a machine to another computer over SSH |
 | Network Management | See links, addresses, routes, DNS and which program controls them; test the connection; set automatic or fixed addresses, DNS and routes; make VLANs, bridges and bonds; move from Netplan to NetworkManager |
 | Wi-Fi Management | Find networks, connect, disconnect and forget them, and switch the radio on or off, through NetworkManager |
 | Firewall | See which ports can be reached and by whom; open ports, allow and block addresses, and switch UFW or firewalld on and off |
@@ -68,6 +69,18 @@ Long lists can be filtered: type `/` and part of a name.
 - **Removing a container keeps its volumes.** The plan says what is lost: changes inside the container, its messages, and volumes without a name if you choose so. There is no button that cleans up everything at once.
 - **Values of variables are not shown** in plans, logs or lists. Docker itself stores them unencrypted, in files that only root can read.
 - **Images are only downloaded when you ask for it.** DAST does not log in to registries and does not build images.
+- **Whoever may use libvirt can do nearly everything root can.** DAST uses it through `sudo` and adds nobody to the groups `libvirt` and `kvm`. Ubuntu's package puts every administrator into `libvirt`: DAST takes them out again after the installation, but later updates of that package repeat it. The first screen shows who is in the group.
+- **Only machines of the system** (`qemu:///system`) are managed. Machines that belong to single users are named, not changed.
+- **Parts of a machine that DAST does not know stay as they are.** If somebody else changes the machine after the plan was shown, DAST stops.
+- **Changes to a running machine count from its next start,** unless you choose "now as well" and QEMU can do it. If the two differ, DAST shows both values.
+- **Screens of machines listen only on this computer.** DAST shows the SSH command to reach one from elsewhere. Opening a screen for others needs a password, and its picture is not encrypted.
+- **Deleting a machine keeps its disks** unless you mark them. A disk that another machine needs cannot be deleted, also if that machine is switched off or only based on it.
+- **When the computer shuts down,** libvirt asks the machines to shut down as well and waits up to 5 minutes for them. This can be set in `/etc/default/libvirt-guests`.
+- **Snapshots are in the same file as the disk** and do not replace a backup. A snapshot of a running machine includes its memory. Disks in raw format and LVM volumes cannot have any.
+- **A backup of a running machine is like its disks after a power failure,** unless the QEMU guest agent runs inside it.
+- **A machine that was moved stays here, switched off,** until you delete it. Never start both.
+- **A machine with a TPM cannot be moved to an older system,** because the program for TPMs there cannot read what a newer one wrote. DAST checks this before it sends anything.
+- **Cloud images are only downloaded from an address that you give,** over HTTPS and with a checksum that you enter.
 - **Passwords for SSH can be switched off only after a login with a key has worked.**
 - **Brute force protection is a service of its own,** `dast-guard`. It starts only when you switch it on, and needs nftables.
 - **Copying needs no `scp` or `sftp` on this computer.** DAST uses SFTP, and the older SCP protocol for servers that have nothing else.
@@ -108,6 +121,9 @@ Other system tools (`apt-get`, `dpkg`, `useradd`, `visudo`, `systemctl`, `journa
 | `/etc/fstab` | What is mounted at every start |
 | `/etc/mdadm/mdadm.conf` | Names of mirrors |
 | `/etc/docker/daemon.json` | Settings of Docker. What others wrote there stays. |
+| `/etc/libvirt/qemu` | Machines and networks, written by libvirt |
+| `/var/lib/libvirt/images` | The usual storage pool |
+| `/var/backups/machines` | Backups of machines, readable only by root |
 | `/var/lib/dast/tables` | Partition tables from before each change |
 | `/var/lib/dast/driver.json` | The graphics driver that DAST installed, and whether it works |
 | `/etc/lightdm/lightdm.conf.d/90-dast.conf`, `/etc/sddm.conf.d/90-dast.conf` | Default desktop |
@@ -141,9 +157,10 @@ make test-hardware  # network, Wi-Fi and firewall in VMs
 make test-devices   # firmware and graphics drivers in VMs
 make test-storage   # disks, LVM and mirrors in VMs
 make test-docker    # containers, images and Compose in VMs
+make test-virt      # virtual machines inside VMs, and between two VMs
 ```
 
-The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`. `make test-desktops` needs 8 GB of free memory, downloads several GB more, and takes about an hour.
+The same commit and Go version produce identical files. `make test-vm` needs QEMU with KVM, `genisoimage`, `openssl` and an SSH client. It downloads about 1 GB to `~/.cache/dast-test`. `make test-desktops` needs 8 GB of free memory, downloads several GB more, and takes about an hour. `make test-virt` needs nested virtualization and 6 GB of free memory.
 
 ## Documentation
 
@@ -157,7 +174,6 @@ None of this is in the program, and the menu does not show it.
 
 | Phase | Content |
 |---|---|
-| 8 | KVM, QEMU and libvirt |
 | 9 | SSH port, Cockpit, security audit, wider backups, system logs |
 | 10 | Installation, signed updates, release |
 
