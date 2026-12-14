@@ -27,6 +27,7 @@ import (
 	"github.com/germanloera/dast/internal/detection"
 	"github.com/germanloera/dast/internal/execx"
 	"github.com/germanloera/dast/internal/fsx"
+	"github.com/germanloera/dast/internal/hardware"
 	"github.com/germanloera/dast/internal/logging"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/permissions"
@@ -217,6 +218,20 @@ func Return() error {
 	return operation.Return(context.Background(), env, Registry())
 }
 
+// CheckDriver is run by units at the start after a graphics driver was
+// installed.
+func CheckDriver(screen bool) error {
+	if os.Geteuid() != 0 {
+		return errors.New("this part of DAST is started by DAST itself and needs root")
+	}
+	env, err := systemEnv(false, slog.LevelInfo, "check of the graphics driver")
+	if err != nil {
+		return err
+	}
+	env.Progress = nil
+	return hardware.Check(context.Background(), env, screen)
+}
+
 var statePause = 300 * time.Millisecond
 
 // systemState asks systemd what the computer is doing. Without systemd a
@@ -241,11 +256,18 @@ func systemState(env *operation.Env) (state string, err error) {
 
 // Helper runs the privileged helper.
 func Helper(detached bool) error {
-	return permissions.Serve(os.Stdin, os.Stdout, detached, Registry(), func(dryRun bool) (*operation.Env, error) {
-		// Only the system-wide settings count here: the user's are untrusted.
-		c, _ := config.Load(fsx.New("/"), "")
-		return systemEnv(dryRun, atMostInfo(c.LogLevel), actor())
-	})
+	return permissions.Serve(os.Stdin, os.Stdout, detached, Registry(), helperEnv)
+}
+
+// Follow is the helper that shows something until the person ends it.
+func Follow() error {
+	return permissions.ServeFollow(os.Stdin, os.Stdout, Registry(), helperEnv)
+}
+
+func helperEnv(dryRun bool) (*operation.Env, error) {
+	// Only the system-wide settings count here: the user's are untrusted.
+	c, _ := config.Load(fsx.New("/"), "")
+	return systemEnv(dryRun, atMostInfo(c.LogLevel), actor())
 }
 
 // atMostInfo keeps completed changes in the log whatever the settings say.

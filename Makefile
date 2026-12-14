@@ -11,7 +11,7 @@ FLAGS   := -mod=vendor -trimpath -buildvcs=false
 
 export CGO_ENABLED = 0
 
-.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm test-desktops test-hardware clean
+.PHONY: all build dev amd64 arm64 release verify check fmt vet test race vuln test-vm test-desktops test-hardware test-devices test-storage test-docker clean
 
 all: build
 
@@ -53,6 +53,15 @@ test-desktops: amd64 ## installs and starts every desktop in VMs (about an hour,
 
 test-hardware: amd64 ## network changes in VMs with several network cards
 	$(GO) test -mod=vendor -tags vmtest,hardware -run TestHardware -count=1 -v -timeout 240m ./tests/vm
+
+test-devices: amd64 ## devices, firmware and graphics drivers in VMs, some with Secure Boot
+	$(GO) test -mod=vendor -tags vmtest,devices -run TestDevices -count=1 -v -timeout 120m ./tests/vm
+
+test-storage: amd64 ## partitions, filesystems, mounts, LVM and mirrors on extra disks of VMs
+	$(GO) test -mod=vendor -tags vmtest,storage -run TestStorage -count=1 -v -timeout 90m ./tests/vm
+
+test-docker: amd64 ## containers, images, networks and Compose in VMs, with a registry of their own
+	$(GO) test -mod=vendor -tags vmtest,docker -run TestDocker -count=1 -v -timeout 90m ./tests/vm
 
 clean:
 	rm -rf build

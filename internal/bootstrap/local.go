@@ -4,8 +4,10 @@ import (
 	"context"
 
 	"github.com/germanloera/dast/internal/desktop"
+	"github.com/germanloera/dast/internal/docker"
 	"github.com/germanloera/dast/internal/firewall"
 	"github.com/germanloera/dast/internal/guard"
+	"github.com/germanloera/dast/internal/hardware"
 	"github.com/germanloera/dast/internal/network"
 	"github.com/germanloera/dast/internal/operation"
 	"github.com/germanloera/dast/internal/operation/builtin"
@@ -14,12 +16,14 @@ import (
 	"github.com/germanloera/dast/internal/permissions"
 	"github.com/germanloera/dast/internal/services"
 	"github.com/germanloera/dast/internal/sshd"
+	"github.com/germanloera/dast/internal/storage"
 	"github.com/germanloera/dast/internal/users"
 )
 
 // Registry holds every operation of DAST.
 func Registry() operation.Registry {
 	r := operation.Merge(builtin.Registry(), packages.Registry(), patterns.Registry(), users.Registry(), services.Registry(), sshd.Registry(), guard.Registry(), desktop.Registry(), network.Registry(), firewall.Registry())
+	r = operation.Merge(r, hardware.Registry(), storage.Registry(), docker.Registry())
 	return operation.Merge(r, operation.TrialRegistry(r))
 }
 

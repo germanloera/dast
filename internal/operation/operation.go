@@ -149,6 +149,10 @@ type Operation interface {
 // Resulter is implemented by operations that return data.
 type Resulter interface{ Result() any }
 
+// Endless marks a read-only operation that shows something in the terminal until
+// the person ends it, such as messages as they come.
+type Endless interface{ Endless() }
+
 // UndoVerifier checks that Rollback restored state that is not in files.
 type UndoVerifier interface {
 	VerifyUndo(context.Context, *Env) error

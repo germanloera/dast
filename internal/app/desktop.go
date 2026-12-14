@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/germanloera/dast/internal/desktop"
 	"github.com/germanloera/dast/internal/detection"
 	"github.com/germanloera/dast/internal/logging"
@@ -538,6 +540,17 @@ func runSession(l desktop.Launch) (last []string, err error) {
 		return nil, err
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, w, w
+	if fd := int(os.Stdin.Fd()); term.IsTerminal(fd) {
+		if s, err := term.GetState(fd); err == nil {
+			defer func() {
+				_ = term.Restore(fd, s)
+				// GNOME leaves a console that no longer scrolls, so every line
+				// covers the one before. This scrolls the whole screen again,
+				// shows the cursor, and clears the old text.
+				_, _ = os.Stdout.WriteString("\x1b[r\x1b[0m\x1b[?25h\x1b[H\x1b[2J")
+			}()
+		}
+	}
 	if err = cmd.Start(); err != nil {
 		r.Close()
 		w.Close()

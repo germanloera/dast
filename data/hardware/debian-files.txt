@@ -1,0 +1,181 @@
+# Beginnings of firmware file names and the Debian 13 package that has them.
+# Made by generate.py from Contents-all of main and non-free-firmware.
+= atmel-firmware
+atmel_at76c50
+= bluez-firmware
+BCM2033-
+STLC2500_R4_0
+brcm/BCM434
+= firmware-amd-graphics
+amd
+r128/r128_cce.bin
+radeon/
+= firmware-ast
+ast_dp501_fw.bin
+= firmware-ath9k-htc
+ath9k_htc/htc_
+= firmware-atheros
+ar3k/
+ar5523.bin
+ath1
+ath3k-1.fw
+ath6k/AR600
+htc_
+qca/
+wil6210.
+= firmware-bnx2
+bnx2/bnx2-
+= firmware-bnx2x
+bnx2x/bnx2x-e
+= firmware-brcm80211
+brcm/b
+cypress/cyfmac
+= firmware-carl9170
+carl9170-1.fw
+= firmware-cavium
+cavium/cnn55xx_
+liquidio/lio_
+= firmware-cirrus
+cirrus/cs35l
+cs42l43.bin
+= firmware-intel-graphics
+i915/
+intel/ipu/i
+intel/irci_irci_ecr-master_20161208_0213_20170112_1500.bin
+intel/vsc/ivsc_
+xe/
+= firmware-intel-misc
+e100/d10
+hfi1_
+intel/ice/ddp
+intel/ish/ish_lnlm.bin
+intel/vpu/vpu_
+qat_
+= firmware-intel-sound
+intel/IntcSST2.bin
+intel/avs/
+intel/catpt/bdw/dsp_basefw.bin
+intel/dsp_fw_
+intel/fw_sst_
+= firmware-ipw2x00
+ipw2
+= firmware-ivtv
+v4l-cx2341x-
+v4l-pvrusb2-2
+= firmware-iwlwifi
+intel/ibt-
+iwlwifi-
+= firmware-libertas
+lbtf_usb.bin
+libertas
+mrvl/pcie
+mrvl/sd
+mrvl/usb
+mwl8k/
+sd8
+usb8388.bin
+= firmware-linux-free
+av7110/bootcode.bin
+cis/
+dsp56k/bootstrap.bin
+isci/isci_firmware.bin
+keyspan_pda/
+usbdux
+= firmware-marvell-prestera
+mrvl/prestera/mvsw_prestera_fw
+= firmware-mediatek
+mediatek/
+mt76
+rt2
+rt3
+rt73.bin
+vpu_
+= firmware-misc-nonfree
+3com/typhoon.bin
+INT8866RCA2.bin
+TAS2XXX
+TIAS2781RCA
+advansys/
+agere_
+airoha/EthMD32.
+amphion/vpu/vpu_fw_imx8_
+arm/mali/arch10.8/mali_csffw.bin
+as102_data
+brcm/BCM-0
+cadence/mhdp8546.bin
+cnm/wave521c_k3_codec_fw.bin
+ctefx.bin
+ctspeq.bin
+cxgb
+dabusb/
+dvb-
+ene-ub6250/
+f2255usb.bin
+go7007/
+imx/sdma/sdma-imx
+kaweth/
+lt9611uxc_fw.bin
+matrox/g
+meson/vdec/
+microchip/mscc_vsc85
+moxa/moxa-1
+mrvl/cpt0
+mts_
+nvidia/tegra
+nxp/
+powervr/rogue_33.15.11.3_v1.fw
+r8a779x_usb3_v
+rockchip/dptx.bin
+rp2.fw
+s2250
+tehuti/bdx.bin
+ti-keystone/ks2_qmss_pdsp_acc48_k2_le_1_0_0_9.bin
+ti/
+tigon/tg3
+ueagle-atm/
+v4l-cx231xx-avcore-01.fw
+v4l-cx23418-
+v4l-cx23885-avcore-01.fw
+v4l-cx25840.fw
+vntwusb.fw
+wfx/
+wsm_22.bin
+= firmware-myricom
+myri10ge_
+= firmware-netronome
+netronome/
+= firmware-netxen
+phanfw.bin
+= firmware-nvidia-graphics
+nvidia/ad10
+nvidia/g
+nvidia/tu1
+= firmware-qcom-soc
+qcom/
+= firmware-qlogic
+cbfw-3.2.5.1.bin
+ct2fw-3.2.5.1.bin
+ctfw-3.2.5.1.bin
+qed/qed_init_values_zipped-8.
+ql2
+qlogic/
+= firmware-realtek
+realtek/rt1320/rt1320-patch-code-v
+rtl
+rtw8
+= firmware-samsung
+s5p-mfc
+= firmware-siano
+cmmb_ve
+dvb_nova_12mhz
+isdbt_
+sms1xxx-
+tdmb_nova_12mhz.inp
+= firmware-sof-signed
+intel/sof
+= firmware-ti-connectivity
+ti-connectivity/
+= firmware-zd1211
+zd1211/zd1211
+= wireless-regdb
+regulatory.db

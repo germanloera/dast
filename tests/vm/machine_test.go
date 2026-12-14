@@ -173,7 +173,10 @@ func boot(t *testing.T, img image, more ...string) *machine {
 	}
 	var log bytes.Buffer
 	args := []string{"-enable-kvm", "-cpu", "host", "-m", memory, "-smp", cpus, "-display", "none", "-monitor", "none",
-		"-drive", "file=" + disk + ",if=virtio", "-drive", "file=" + seed + ",if=virtio,format=raw,readonly=on",
+		// The index makes the firmware start from this disk if there are more.
+		// The addresses keep both out of the way of the network cards, whose
+		// names come from their places, and the system on the first disk.
+		"-drive", "file=" + disk + ",if=none,id=system", "-device", "virtio-blk-pci,drive=system,bootindex=0,addr=0x18", "-drive", "file=" + seed + ",if=none,id=seed,format=raw,readonly=on", "-device", "virtio-blk-pci,drive=seed,addr=0x19",
 		"-netdev", "user,id=n0,hostfwd=tcp:127.0.0.1:" + m.port + "-:22,hostfwd=tcp:127.0.0.1:" + admin + "-:2222", "-device", "virtio-net-pci,netdev=n0",
 		"-serial", "unix:" + m.serial + ",server=on,wait=off"}
 	if img.graphics {

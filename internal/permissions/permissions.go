@@ -7,6 +7,7 @@
 package permissions
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -31,6 +32,11 @@ const HelperArg = "__helper"
 // DetachedArg follows HelperArg in the process that carries out a change.
 const DetachedArg = "detached"
 
+// FollowArg follows HelperArg in the process that shows something until the
+// person ends it. Its request is one line, and it ends with its input, so it
+// never outlives the interface.
+const FollowArg = "follow"
+
 // TrialArg and a trial ID follow HelperArg in the process that takes back a
 // change which is not confirmed in time.
 const TrialArg = "trial"
@@ -53,6 +59,8 @@ type Request struct {
 	DryRun    bool                   `json:"dry_run"`
 	// Live asks for the terminal, to show the output of running tools.
 	Live bool `json:"-"`
+	// Follow runs an operation.Endless until Ctrl-C.
+	Follow bool `json:"-"`
 }
 
 // Response is the only thing the helper writes to standard output.
@@ -118,6 +126,47 @@ func Serve(in io.Reader, out io.Writer, detached bool, reg operation.Registry, n
 	return reply(Handle(context.Background(), env, reg, r))
 }
 
+// ServeFollow is the body of the helper that shows something until the person
+// ends it. It changes nothing, so unlike Serve it ends at the first sign.
+func ServeFollow(in io.Reader, out io.Writer, reg operation.Registry, newEnv func(dryRun bool) (*operation.Env, error)) error {
+	if os.Geteuid() != 0 {
+		return errors.New("the helper is started by DAST itself and needs root")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGPIPE)
+	defer stop()
+	return json.NewEncoder(out).Encode(follow(ctx, in, reg, newEnv))
+}
+
+func follow(ctx context.Context, in io.Reader, reg operation.Registry, newEnv func(dryRun bool) (*operation.Env, error)) Response {
+	b := bufio.NewReader(io.LimitReader(in, maxRequest))
+	line, err := b.ReadBytes('\n')
+	if err != nil {
+		return Response{Error: "the request is too large or not complete"}
+	}
+	r, _, err := read(bytes.NewReader(line))
+	if err != nil {
+		return Response{Error: err.Error()}
+	}
+	op, err := reg.New(r.Operation, r.Params)
+	if err != nil {
+		return Response{Error: err.Error()}
+	}
+	if _, ok := op.(operation.Endless); !ok || op.Level() != operation.ReadOnly || r.Action != ActionExecute {
+		return Response{Error: "this operation does not run until somebody ends it"}
+	}
+	env, err := newEnv(r.DryRun)
+	if err != nil {
+		return Response{Error: err.Error()}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		_, _ = io.Copy(io.Discard, b)
+		cancel()
+	}()
+	return Handle(ctx, env, reg, r)
+}
+
 // Uninterrupted prepares a privileged process. It finishes what it started even
 // if the terminal closes or Ctrl-C is hit. The signals are received and dropped
 // rather than ignored, because ignored signals would be inherited by the tools
@@ -164,8 +213,25 @@ type Client struct {
 // Call runs one request with root rights.
 func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 	r.Version = buildinfo.Version
-	if c.Local != nil && !(c.Root && r.Action == ActionExecute) {
-		if !r.Live {
+	if r.Follow {
+		// Ctrl-C ends the operation, not DAST. A helper notices it because its
+		// input ends; its own signals may be held back by sudo.
+		var stop context.CancelFunc
+		ctx, stop = context.WithCancel(ctx)
+		defer stop()
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, syscall.SIGINT, syscall.SIGQUIT)
+		defer signal.Stop(sig)
+		go func() {
+			select {
+			case <-sig:
+				stop()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	if c.Local != nil && !(c.Root && r.Action == ActionExecute && !r.Follow) {
+		if !r.Live && !r.Follow {
 			return result(c.Local(ctx, r))
 		}
 		var resp Response
@@ -177,6 +243,9 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 		return Response{}, err
 	}
 	argv := []string{self, HelperArg}
+	if r.Follow {
+		argv = append(argv, FollowArg)
+	}
 	if !c.Root {
 		sudo, err := c.Runner.Look("sudo")
 		if err != nil {
@@ -199,6 +268,10 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 		if !c.Root {
 			fmt.Fprintln(os.Stderr, "DAST needs administrator rights for:", r.Operation)
 		}
+		if r.Follow {
+			err = runFollow(ctx, argv, in, &out)
+			return
+		}
 		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &out, os.Stderr
 		err = cmd.Run()
@@ -211,6 +284,27 @@ func (c *Client) Call(ctx context.Context, r Request) (Response, error) {
 		return Response{}, errors.New("the privileged helper gave no valid answer; check the DAST log and the affected files")
 	}
 	return result(resp)
+}
+
+// runFollow keeps the input of the helper open until ctx ends.
+func runFollow(ctx context.Context, argv []string, in []byte, out io.Writer) error {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	p, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if _, err := p.Write(append(in, '\n')); err == nil {
+		go func() {
+			<-ctx.Done()
+			p.Close()
+		}()
+	}
+	return cmd.Wait()
 }
 
 func result(r Response) (Response, error) {

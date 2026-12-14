@@ -102,7 +102,7 @@ func TestBackupThenRestoreInTextMode(t *testing.T) {
 // menuKey is the shortcut in the full-screen interface.
 func menuKey(label string) rune {
 	n, _ := strconv.Atoi(menu(label))
-	return rune("123456789abcdefgh"[n-1])
+	return rune("123456789abcdefghi"[n-1])
 }
 
 func TestSettingsAndEndOfInput(t *testing.T) {
