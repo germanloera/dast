@@ -21,6 +21,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/germanloera/dast/internal/app"
+	"github.com/germanloera/dast/internal/audit"
 	"github.com/germanloera/dast/internal/backup"
 	"github.com/germanloera/dast/internal/buildinfo"
 	"github.com/germanloera/dast/internal/config"
@@ -148,6 +149,16 @@ func systemEnv(dryRun bool, level slog.Level, actor string) (*operation.Env, err
 		return os.ReadFile(p)
 	}
 	return env, nil
+}
+
+// Audit looks at the security of this computer with the rights of the caller.
+// It changes nothing and writes no log.
+func Audit() (audit.Report, error) {
+	env, err := systemEnv(true, slog.LevelInfo, actor())
+	if err != nil {
+		return audit.Report{}, err
+	}
+	return audit.Run(context.Background(), env), nil
 }
 
 // watch starts the process that takes back an unconfirmed change. With systemd

@@ -77,6 +77,7 @@ func init() {
 		{14, "Security & SSH", (*App).security},
 		{15, "SCP - Secure Copy", (*App).transfers},
 		{16, "Desktop Environment Manager", (*App).desktops},
+		{22, "Security Audit", (*App).securityAudit},
 		{17, "Backup & Restore", (*App).backups},
 		{18, "Logs & Diagnostics", (*App).diagnostics},
 		{19, "Settings", (*App).settings},

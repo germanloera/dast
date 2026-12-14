@@ -105,7 +105,7 @@ func TestBackupThenRestoreInTextMode(t *testing.T) {
 var keys = map[string]rune{"Dashboard": '1', "System Overview": '2', "Software & Packages": '3', "Software Patterns": '4', "Users & Groups": '5',
 	"Services": '6', "Hardware & Drivers": '7', "Storage Management": '8', "Docker Management": '9', "Virtualization": 'a', "Network Management": 'b',
 	"Wi-Fi Management": 'c', "Firewall": 'd', "Security & SSH": 'e', "SCP - Secure Copy": 'f', "Desktop Environment Manager": 'g', "Backup & Restore": 'h',
-	"Logs & Diagnostics": 'i', "Settings": 'j', "About": 'k', "Cockpit": 'l'}
+	"Logs & Diagnostics": 'i', "Settings": 'j', "About": 'k', "Cockpit": 'l', "Security Audit": 'm'}
 
 func menuKey(label string) rune { return keys[label] }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/germanloera/dast/internal/execx"
+	"github.com/germanloera/dast/internal/fsx"
 	"github.com/germanloera/dast/internal/guard"
 )
 
@@ -85,20 +86,7 @@ func probeSecurity(ctx context.Context, h *Host) (Security, Check) {
 			}
 		}
 	}
-	if h.FS.Exists("/usr/bin/unattended-upgrade") || h.FS.Exists("/usr/bin/unattended-upgrades") {
-		s.AutomaticUpdates = "installed, not enabled"
-		for _, p := range h.FS.Glob("/etc/apt/apt.conf.d/*") {
-			for _, l := range strings.Split(h.FS.ReadString(p), "\n") {
-				f := strings.Fields(strings.NewReplacer(`"`, " ", ";", " ").Replace(l))
-				if len(f) == 2 && f[0] == "APT::Periodic::Unattended-Upgrade" { // later files win
-					s.AutomaticUpdates = "enabled"
-					if f[1] == "0" {
-						s.AutomaticUpdates = "installed, not enabled"
-					}
-				}
-			}
-		}
-	}
+	s.AutomaticUpdates = AutomaticUpdates(h.FS)
 	if g, err := guard.Ask(h.FS); err == nil && g.Active {
 		s.BruteForceService = "DAST protection running"
 	} else if err == nil {
@@ -114,6 +102,27 @@ func probeSecurity(ctx context.Context, h *Host) (Security, Check) {
 		s.BruteForceService = "fail2ban installed, not running"
 	}
 	return s, c
+}
+
+// AutomaticUpdates tells whether security updates are installed by themselves:
+// "enabled", "installed, not enabled" or "not configured".
+func AutomaticUpdates(f fsx.FS) string {
+	state := "not configured"
+	if f.Exists("/usr/bin/unattended-upgrade") || f.Exists("/usr/bin/unattended-upgrades") {
+		state = "installed, not enabled"
+		for _, p := range f.Glob("/etc/apt/apt.conf.d/*") {
+			for _, l := range strings.Split(f.ReadString(p), "\n") {
+				w := strings.Fields(strings.NewReplacer(`"`, " ", ";", " ").Replace(l))
+				if len(w) == 2 && w[0] == "APT::Periodic::Unattended-Upgrade" { // later files win
+					state = "enabled"
+					if w[1] == "0" {
+						state = "installed, not enabled"
+					}
+				}
+			}
+		}
+	}
+	return state
 }
 
 // sshSettings collects global options. As in sshd, the first value wins and

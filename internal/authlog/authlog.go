@@ -74,6 +74,51 @@ func parse(text string, now time.Time) (out []Login) {
 	return
 }
 
+// failedRE is anchored at both ends, because the attacker chooses the name in
+// the middle and could imitate the rest.
+var failedRE = regexp.MustCompile(`^Failed (?:password|keyboard-interactive/\S+) for (?:invalid user )?.* from (\S+) port [0-9]+(?: ssh2)?$`)
+
+// Failed counts wrong passwords since a time, by address. It fails if there is
+// neither a journal nor a file.
+func Failed(ctx context.Context, run execx.Runner, f fsx.FS, since, now time.Time) (map[string]int, error) {
+	out := map[string]int{}
+	count := func(text string) {
+		for _, l := range strings.Split(text, "\n") {
+			m := lineRE.FindStringSubmatch(l)
+			if m == nil {
+				continue
+			}
+			a := failedRE.FindStringSubmatch(m[2])
+			if t, ok := Stamp(m[1], now); a == nil || !ok || t.Before(since) {
+				continue
+			}
+			if ip, err := netip.ParseAddr(a[1]); err == nil {
+				out[ip.WithZone("").Unmap().String()]++
+			}
+		}
+	}
+	r, err := run.Run(ctx, execx.Cmd{Name: "journalctl", Timeout: time.Minute, Args: append([]string{"--no-pager", "-q", "-o", "short-unix", "-r", "-n", "20000",
+		"--since", "@" + strconv.FormatInt(since.Unix(), 10), "--grep", "^Failed "}, Trusted...)})
+	var ee *execx.ExitError
+	if errors.As(err, &ee) && ee.Code == 1 && strings.TrimSpace(ee.Stderr) == "" {
+		err = nil
+	}
+	if err == nil {
+		count(r.Stdout)
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	for _, p := range Files {
+		b, e := f.ReadFile(p)
+		if e == nil {
+			count(string(b))
+			err = nil
+		}
+	}
+	return out, err
+}
+
 // Accepted returns successful logins since a time, newest first. Logins
 // without a key have no fingerprint.
 func Accepted(ctx context.Context, run execx.Runner, f fsx.FS, since, now time.Time) ([]Login, error) {

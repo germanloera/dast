@@ -51,7 +51,8 @@ func run(args []string) error {
 	fl := flag.NewFlagSet("dast", flag.ExitOnError)
 	version := fl.Bool("version", false, "print version information and exit")
 	report := fl.Bool("report", false, "print a system report and exit; changes nothing")
-	asJSON := fl.Bool("json", false, "with --report, print JSON")
+	asJSON := fl.Bool("json", false, "with --report or --audit, print JSON")
+	check := fl.Bool("audit", false, "print a security audit and exit; changes nothing; needs root to see everything")
 	text := fl.Bool("text", false, "use numbered text menus instead of the full-screen interface")
 	dryRun := fl.Bool("dry-run", false, "show what would be done without changing anything")
 	fl.Usage = func() {
@@ -62,15 +63,33 @@ func run(args []string) error {
 	switch {
 	case fl.NArg() > 0:
 		return fmt.Errorf("unexpected argument %q; see dast --help", fl.Arg(0))
-	case *asJSON && !*report:
-		return fmt.Errorf("--json works only together with --report")
+	case *asJSON && !*report && !*check:
+		return fmt.Errorf("--json works only together with --report or --audit")
+	case *report && *check:
+		return fmt.Errorf("choose either --report or --audit")
 	case *version:
 		fmt.Println(buildinfo.String())
 		return nil
 	case *report:
 		return printReport(*asJSON)
+	case *check:
+		return printAudit(*asJSON)
 	}
 	return bootstrap.Run(bootstrap.Options{Text: *text, DryRun: *dryRun})
+}
+
+func printAudit(asJSON bool) error {
+	r, err := bootstrap.Audit()
+	if err != nil {
+		return err
+	}
+	if !asJSON {
+		app.WriteAudit(os.Stdout, r)
+		return nil
+	}
+	e := json.NewEncoder(os.Stdout)
+	e.SetIndent("", "  ")
+	return e.Encode(r)
 }
 
 func printReport(asJSON bool) error {

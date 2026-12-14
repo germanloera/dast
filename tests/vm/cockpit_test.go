@@ -151,7 +151,7 @@ func upkeepCockpit(m *machine) {
 	text, _ := m.planText(cockpit.RemoveID, struct{}{})
 	m.contains(text, "cockpit-ws", "logged out", "stay", cockpit.Drop)
 	m.want(cockpit.RemoveID, struct{}{}, operation.Done)
-	m.gives("dpkg -l 'cockpit*' 2>/dev/null | grep -c ^ii || true; ls -d /etc/systemd/system/cockpit.socket.d 2>/dev/null; ss -Hltn sport = :9443; grep -c IdleTimeout "+cockpit.Conf, "0\n1")
+	m.gives("dpkg -l 'cockpit*' 2>/dev/null | grep -c ^ii || true; ls -d /etc/systemd/system/cockpit.socket.d 2>/dev/null || true; ss -Hltn sport = :9443; grep -c IdleTimeout "+cockpit.Conf, "0\n1")
 }
 
 // upkeepCockpitWall has a firewall, and libvirt among the parts.
@@ -176,7 +176,7 @@ func upkeepCockpitWall(m *machine) {
 	if got := m.sh("root", "id -Gn alice"); got != groups {
 		m.t.Errorf("groups of alice: %s, before %s", got, groups)
 	}
-	m.gives("getent group libvirt | cut -d: -f4", "")
+	m.gives("getent group libvirt | cut -d: -f4", strings.TrimSpace(m.sh("root", "getent passwd libvirtdbus | cut -d: -f1"))) // an account of the package
 	m.refused(cockpit.InstallID, cockpit.InstallParams{Parts: []string{"cockpit-machines"}}, "installed already")
 	if m.web(1, "10.99.1.1", 9090, "") != "000" {
 		m.t.Error("open too early")

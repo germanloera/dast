@@ -272,6 +272,20 @@ func (d *DB) CanAdminister(u User, now time.Time) bool {
 	return false
 }
 
+// Passwordless lists the users and groups ("%name") that may do everything
+// through sudo without a password. Only root can read the rules.
+func (d *DB) Passwordless() (out []string) {
+	for _, l := range d.sudoers {
+		who := strings.Fields(l)[0]
+		_, what, ok := strings.Cut(l, "NOPASSWD:")
+		if what = strings.TrimSpace(what); ok && who != "root" && !strings.HasPrefix(who, "Defaults") && (what == "ALL" || strings.HasPrefix(what, "ALL,")) && !slices.Contains(out, who) {
+			out = append(out, who)
+		}
+	}
+	slices.Sort(out)
+	return
+}
+
 // keepAdmin returns an error if the change from d to after would leave the
 // computer without a working administrator.
 func (d *DB) keepAdmin(after *DB, now time.Time) error {

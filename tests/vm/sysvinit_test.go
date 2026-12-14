@@ -12,15 +12,9 @@ import (
 	"github.com/germanloera/dast/internal/services"
 )
 
-// TestWithoutSystemd turns a Debian machine into one that starts with
-// sysvinit, and tries what depends on it.
-func TestWithoutSystemd(t *testing.T) {
-	t.Parallel()
-	m := boot(t, images[0])
-	if !strings.Contains(images[0].name, "debian") {
-		t.Fatal("the first image is not Debian")
-	}
-	m.copy("../../build/dast-linux-amd64", "/usr/local/bin/dast", "755")
+// sysvinit replaces systemd on a Debian machine and restarts it.
+func (m *machine) sysvinit() {
+	m.t.Helper()
 	m.sh("root", `export DEBIAN_FRONTEND=noninteractive
 apt-get -q update; apt-get -qy --allow-remove-essential --no-install-recommends install sysvinit-core sysv-rc sysvinit-utils orphan-sysvinit-scripts systemd-sysv- libpam-systemd- dbus-user-session- ifupdown isc-dhcp-client rsyslog nftables cron
 for n in eth0 ens3 enp0s3; do printf 'allow-hotplug %s\niface %s inet dhcp\n' $n $n; done > /etc/network/interfaces.d/all
@@ -40,8 +34,20 @@ EOF
 chmod 755 /etc/init.d/harness; update-rc.d harness defaults`)
 	m.reboot()
 	if out := m.sh("root", "cat /proc/1/comm; [ ! -e /run/systemd/system ] && echo no-systemd; pgrep -l rsyslogd; ls -l /var/log/auth.log"); !strings.Contains(out, "init\nno-systemd") {
-		t.Fatalf("still systemd: %s", out)
+		m.t.Fatalf("still systemd: %s", out)
 	}
+}
+
+// TestWithoutSystemd turns a Debian machine into one that starts with
+// sysvinit, and tries what depends on it.
+func TestWithoutSystemd(t *testing.T) {
+	t.Parallel()
+	m := boot(t, images[0])
+	if !strings.Contains(images[0].name, "debian") {
+		t.Fatal("the first image is not Debian")
+	}
+	m.copy("../../build/dast-linux-amd64", "/usr/local/bin/dast", "755")
+	m.sysvinit()
 
 	t.Run("services", func(t *testing.T) {
 		c := *m
