@@ -32,6 +32,8 @@ const (
 // Registry returns the operations of this package.
 func Registry() operation.Registry {
 	return operation.Registry{
+		ExportID: operation.Build(func(p ExportParams) operation.Operation { return &export{p: p} }),
+		ImportID: operation.Build(func(p ImportParams) operation.Operation { return &imported{p: p} }),
 		ListID: operation.Build(func(struct{}) operation.Operation {
 			return &reading{id: ListID, run: func(_ context.Context, env *operation.Env) (any, error) { return List(env) }}
 		}),

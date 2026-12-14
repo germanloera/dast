@@ -3,12 +3,14 @@ package app
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/germanloera/dast/internal/archive"
 	"github.com/germanloera/dast/internal/ui"
+	"github.com/germanloera/dast/internal/validation"
 )
 
 const areasIntro = "A backup of areas is one file. It can be restored area by area, also on another computer."
@@ -60,10 +62,6 @@ func (a *App) areaBackups() {
 		if !ok {
 			return
 		}
-		if len(l) == 0 {
-			a.message("Backups of areas", "There are no backups of areas yet.")
-			return
-		}
 		var m menuItems
 		for _, i := range l {
 			if i.Damaged != "" {
@@ -76,8 +74,14 @@ func (a *App) areaBackups() {
 			}
 			m.add(i.Created.Local().Format("2006-01-02 15:04:05"), d, func() { a.areaBackup(i) })
 		}
-		m.add("Delete old backups", "keep only the newest ones", a.thinBackups)
-		if !a.choose("Backups of areas", areasIntro, m) {
+		m.add("Add a backup from a file", "for example of another computer", a.importBackup)
+		intro := areasIntro
+		if len(l) > 0 {
+			m.add("Delete old backups", "keep only the newest ones", a.thinBackups)
+		} else {
+			intro += " There are none yet."
+		}
+		if !a.choose("Backups of areas", intro, m) {
 			return
 		}
 	}
@@ -117,6 +121,7 @@ func (a *App) areaBackup(i archive.Info) {
 				m.add("Restore: "+x.Label, "compare first", func() { a.restoreArea(i, x) })
 			}
 		}
+		m.add("Copy to a file", "on another disk, for keeping or moving", func() { a.exportBackup(i) })
 		m.add("Delete", "", func() {
 			o, ok := a.change(archive.DeleteID, "Delete", archive.DeleteParams{IDs: []string{i.ID}})
 			gone = ok && o != nil && o.Error == ""
@@ -125,6 +130,73 @@ func (a *App) areaBackup(i archive.Info) {
 			return
 		}
 	}
+}
+
+func checkPassphrase(s string) error {
+	if len([]rune(s)) < 12 {
+		return errors.New("enter at least 12 characters. Several words that do not belong together are good")
+	}
+	return nil
+}
+
+func (a *App) exportBackup(i archive.Info) {
+	intro, options := "The copy is encrypted with a passphrase, in the format of the program age.", []string{"yes"}
+	if !i.Secrets {
+		intro, options = "Without secrets in it, the copy can also stay unencrypted.", []string{"yes", "no"}
+	}
+	v, ok := a.UI.Form("Copy to a file", intro, []ui.Field{
+		{Label: "Directory", Help: "for example of a USB stick", Check: validation.AbsPath},
+		{Label: "Encrypt it", Value: "yes", Options: options},
+	})
+	if !ok {
+		return
+	}
+	p := archive.ExportParams{ID: i.ID, To: path.Join(v[0], "dast-"+safeName(i.Host)+"-"+i.ID+".tar.gz")}
+	if v[1] == "yes" {
+		p.To += ".age"
+		for {
+			w, ok := a.UI.Form("Copy to a file", "Without the passphrase nobody can open the copy.", []ui.Field{{Label: "Passphrase", Secret: true, Check: checkPassphrase}, {Label: "Repeat passphrase", Secret: true}})
+			if !ok {
+				return
+			}
+			if w[0] == w[1] {
+				p.Passphrase = archive.Passphrase(w[0])
+				break
+			}
+			a.message("Copy to a file", "The two passphrases are different.")
+		}
+	}
+	a.change(archive.ExportID, "Copy", p)
+}
+
+// safeName keeps what is good in the name of a file.
+func safeName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' {
+			return r
+		}
+		return -1
+	}, s)
+	if s == "" {
+		return "computer"
+	}
+	return s
+}
+
+func (a *App) importBackup() {
+	v, ok := a.UI.Form("Add a backup from a file", "The file is checked and copied. Nothing is restored yet.", []ui.Field{{Label: "File", Check: validation.AbsPath}})
+	if !ok {
+		return
+	}
+	p := archive.ImportParams{Path: v[0]}
+	if strings.HasSuffix(v[0], ".age") {
+		w, ok := a.UI.Form("Add a backup from a file", "", []ui.Field{{Label: "Passphrase", Secret: true}})
+		if !ok {
+			return
+		}
+		p.Passphrase = archive.Passphrase(w[0])
+	}
+	a.change(archive.ImportID, "Add", p)
 }
 
 // restoreArea shows what is different, and restores one area.
