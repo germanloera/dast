@@ -331,7 +331,7 @@ const outside = "ping -c 2 -W 3 " + gateway + " >/dev/null && echo reached"
 
 func (m *machine) bothReach() {
 	m.t.Helper()
-	m.guestGives("nat", "udhcpc -q -n -i eth0 -s /etc/dhcp >/dev/null 2>&1; "+outside, "reached")
+	m.guestGives("nat", "udhcpc -q -n -t 10 -i eth0 -s /etc/dhcp >/dev/null 2>&1; "+outside, "reached")
 	m.gives("docker run --rm tiny:1 /bin/sh -c '"+outside+"'", "reached")
 }
 

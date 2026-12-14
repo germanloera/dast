@@ -29,7 +29,7 @@ func virtCreate(m *machine) {
 	m.gives("virsh -q -c qemu:///system list --autostart --name | xargs", "plain")
 	m.guestGives("plain", "cat /sys/block/vda/size; [ -d /sys/firmware/efi ] || echo bios; grep -c ^processor /proc/cpuinfo", "2097152\nbios\n1")
 	// It gets an address, and reaches this computer and what is behind it.
-	m.guest("plain", "udhcpc -q -n -i eth0 -s /etc/dhcp >/dev/null 2>&1; ping -c 1 -W 3 192.168.122.1 >/dev/null; ping -c 1 -W 5 10.0.2.2 >/dev/null")
+	m.guest("plain", "udhcpc -q -n -t 10 -i eth0 -s /etc/dhcp >/dev/null 2>&1; ping -c 1 -W 3 192.168.122.1 >/dev/null; ping -c 1 -W 5 10.0.2.2 >/dev/null")
 	if d := m.dom("plain"); len(d.Current().NICs) != 1 || len(d.Current().NICs[0].Addresses) != 1 {
 		m.t.Errorf("no address: %+v", d.Current().NICs)
 	}
@@ -78,7 +78,7 @@ func virtCreate(m *machine) {
 	p.NICs = []virt.NICParams{{Network: "lab", MAC: "52:54:00:aa:bb:01"}}
 	m.make(p)
 	m.guestGives("efi", "[ -d /sys/firmware/efi ] && echo uefi; cat /sys/class/tpm/tpm0/tpm_version_major; cat /sys/block/sda/size; grep -c ^processor /proc/cpuinfo; grep 'cpu cores' /proc/cpuinfo | sort -u | awk '{print $4}'", "uefi\n2\n2097152\n2\n2")
-	m.guestGives("efi", "udhcpc -q -n -i eth0 -s /etc/dhcp >/dev/null 2>&1; ip -4 addr show eth0 | awk '/inet/{print $2}'", "192.168.150.50/24")
+	m.guestGives("efi", "udhcpc -q -n -t 10 -i eth0 -s /etc/dhcp >/dev/null 2>&1; ip -4 addr show eth0 | awk '/inet/{print $2}'", "192.168.150.50/24")
 	m.wipe("efi")
 
 	virtCloud(m)
@@ -419,11 +419,13 @@ func virtCards(m *machine) {
 	first := m.dom("nic").Next.NICs[0].MAC
 	m.guest("nic", "true")
 	m.want(virt.NICID, virt.NICChange{UUID: id, Action: virt.Add, NIC: virt.NICParams{Network: "lab", MAC: "52:54:00:aa:bb:01"}, Now: true}, operation.Done)
-	m.guestGives("nic", "sleep 2; ip link set eth1 up; udhcpc -q -n -i eth1 -s /etc/dhcp >/dev/null 2>&1; ip -4 addr show eth1 | awk '/inet/{print $2}'", "192.168.150.50/24")
+	m.guestGives("nic", "sleep 2; ip link set eth1 up; udhcpc -q -n -t 10 -i eth1 -s /etc/dhcp >/dev/null 2>&1; ip -4 addr show eth1 | awk '/inet/{print $2}'", "192.168.150.50/24")
 	m.refused(virt.NICID, virt.NICChange{UUID: id, Action: virt.Add, NIC: virt.NICParams{Network: "lab", MAC: "52:54:00:aa:bb:01"}}, "already has the address")
 	// Another network for the first card, while the machine runs
 	m.want(virt.NICID, virt.NICChange{UUID: id, Action: virt.Change, MAC: first, NIC: virt.NICParams{Network: "lab"}, Now: true}, operation.Done)
-	m.guestGives("nic", "udhcpc -q -n -i eth0 -s /etc/dhcp >/dev/null 2>&1; ip -4 addr show eth0 | grep -c 192.168.150", "1")
+	// The bridge lets the card through after some seconds, and dnsmasq looks
+	// first whether the address is free.
+	m.guestGives("nic", "udhcpc -q -n -t 10 -i eth0 -s /etc/dhcp >/dev/null 2>&1; ip -4 addr show eth0 | grep -c 192.168.150", "1")
 	m.want(virt.NICID, virt.NICChange{UUID: id, Action: virt.Detach, MAC: "52:54:00:aa:bb:01", Now: true}, operation.Done)
 	m.guestGives("nic", "sleep 1; ls /sys/class/net | grep -c eth", "1")
 	// A bridge only from the next start
