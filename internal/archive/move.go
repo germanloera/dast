@@ -56,6 +56,9 @@ type ExportParams struct {
 	Passphrase Passphrase `json:"passphrase,omitempty"`
 }
 
+// unsure is said of every backup without secrets.
+const unsure = "DAST left out the files in which it recognised secrets, but it cannot recognise every one. The copy is not encrypted, and it also describes this computer"
+
 type export struct {
 	p        ExportParams
 	b        []byte
@@ -119,7 +122,7 @@ func (e *export) Plan(_ context.Context, env *operation.Env) (p operation.Plan, 
 	p.Summary = "Copy the backup of " + a.Created.UTC().Format("2006-01-02 15:04 MST") + " to " + e.p.To
 	p.Changes = []operation.Change{{Subject: "File " + e.p.To, Action: "create", Detail: fmt.Sprintf("readable only by %s", orRoot(env.User, e.uid))}}
 	if e.p.Passphrase == "" {
-		p.Warnings = []string{"the copy is not encrypted. It holds no passwords or keys, but it describes this computer"}
+		p.Warnings = []string{unsure + ". A passphrase is the better choice"}
 	} else {
 		p.Warnings = []string{"nobody can open the copy without the passphrase, and DAST does not keep it. Write it down",
 			"the program age opens it too: age -d " + path.Base(e.p.To)}

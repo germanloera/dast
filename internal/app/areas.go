@@ -47,7 +47,7 @@ func (a *App) backupAreas() {
 	}
 	v, ok := a.UI.Form("Back up areas", "", []ui.Field{
 		{Label: "Description", Value: "Settings of this computer"},
-		{Label: "Include secrets", Value: "no", Options: []string{"no", "yes"}, Help: "private keys, password hashes and passwords of networks. Without them the plan names every file that is left out"},
+		{Label: "Include secrets", Value: "no", Options: []string{"no", "yes"}, Help: "private keys, password hashes and passwords of networks. Without them DAST leaves out every file in which it recognises a secret, and names it. It cannot recognise every one"},
 	})
 	if ok {
 		p.Reason, p.Secrets = v[0], v[1] == "yes"
@@ -142,7 +142,7 @@ func checkPassphrase(s string) error {
 func (a *App) exportBackup(i archive.Info) {
 	intro, options := "The copy is encrypted with a passphrase, in the format of the program age.", []string{"yes"}
 	if !i.Secrets {
-		intro, options = "Without secrets in it, the copy can also stay unencrypted.", []string{"yes", "no"}
+		intro, options = "DAST left out what it recognised as secret, but it cannot recognise everything. A passphrase is recommended.", []string{"yes", "no"}
 	}
 	v, ok := a.UI.Form("Copy to a file", intro, []ui.Field{
 		{Label: "Directory", Help: "for example of a USB stick", Check: validation.AbsPath},
@@ -261,7 +261,7 @@ func areaDocument(m archive.Manifest) ui.Document {
 	b.Add("Description", "%s", orDash(m.Reason))
 	b.Add("Computer", "%s, %s", orUnknown(m.Host), orUnknown(m.System))
 	b.Add("Version of DAST", "%s", orUnknown(m.DAST))
-	b.Add("Secrets", "%s", map[bool]string{true: "included, unencrypted", false: "left out"}[m.Secrets])
+	b.Add("Secrets", "%s", map[bool]string{true: "included, unencrypted", false: "left out, as far as DAST recognised them"}[m.Secrets])
 	b.Add("Size", "%d files, %s", len(m.Entries), ui.Bytes(uint64(m.Size())))
 	b.Notes = []string{"every file was compared with its checksum just now"}
 	d := ui.Document{Title: "Backup " + m.ID, Blocks: []ui.Block{b}}

@@ -86,7 +86,7 @@ func TestCreateWithoutSecrets(t *testing.T) {
 		t.Fatalf("%+v", o)
 	}
 	w := strings.Join(p.Warnings, "\n")
-	for _, x := range []string{"left out, because they hold secrets: /etc/ssh/ssh_host_rsa_key", "/etc/netplan/2.yaml", "/etc/apt/sources.list", "passwords of the accounts were left out", "/home/ann/.config/kdeglobals is a link", "same disk"} {
+	for _, x := range []string{"left out, because they hold secrets: /etc/ssh/ssh_host_rsa_key", "/etc/netplan/2.yaml", "/etc/apt/sources.list", "passwords of the accounts were left out", "cannot recognise every secret", "/home/ann/.config/kdeglobals is a link", "same disk"} {
 		if !strings.Contains(w, x) {
 			t.Errorf("no %q in %s", x, w)
 		}

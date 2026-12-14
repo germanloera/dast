@@ -71,8 +71,8 @@ func TestMove(t *testing.T) {
 	if _, o := do(t, env, &export{p: ExportParams{ID: id, To: "/home/ann/x.tar.gz.age", Passphrase: pass}}, ""); o.Status != operation.Done {
 		t.Fatalf("%+v", o)
 	}
-	if _, o := do(t, env, &export{p: ExportParams{ID: harmless, To: "/home/ann/y.tar.gz"}}, ""); o.Status != operation.Done {
-		t.Fatalf("%+v", o)
+	if p, o := do(t, env, &export{p: ExportParams{ID: harmless, To: "/home/ann/y.tar.gz"}}, ""); o.Status != operation.Done || !strings.Contains(p.Warnings[0], "cannot recognise every one") || !strings.Contains(p.Warnings[0], "passphrase") {
+		t.Fatalf("%+v %q", o, p.Warnings)
 	}
 	if st, err := os.Stat(here + "/x.tar.gz.age"); err != nil || st.Mode().Perm() != 0o600 {
 		t.Errorf("%v %v", st, err)

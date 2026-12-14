@@ -260,6 +260,9 @@ func (c *create) Plan(ctx context.Context, env *operation.Env) (p operation.Plan
 	if n > 0 {
 		p.Warnings = append(p.Warnings, "the backup holds secrets, unencrypted and readable only by root: "+strings.Join(secret, ", "))
 	}
+	if !c.p.Secrets {
+		p.Warnings = append(p.Warnings, "DAST cannot recognise every secret. Encrypt a copy that leaves this computer")
+	}
 	p.Warnings = append(p.Warnings, "it is on the same disk as the system. Export it and keep a copy elsewhere")
 	p.Artifacts = []string{"a new backup in " + env.Backups.Dir + ", readable only by root"}
 	p.State = operation.Fingerprint(state...)
