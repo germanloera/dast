@@ -51,8 +51,14 @@ printf '%s\n' "bob:$w" | chpasswd`)
 // upkeepAreas makes backups and looks into them.
 func upkeepAreas(m *machine) {
 	// Searching too eagerly would leave out what a person needs.
-	if text, _ := m.planText(archive.CreateID, archive.CreateParams{Areas: allAreas()}); strings.Contains(strings.ReplaceAll(text, "SSH server: left out, because", ""), "left out, because they hold secrets") {
-		m.t.Errorf("left out on a fresh computer: %s", text)
+	_, p := m.planText(archive.CreateID, archive.CreateParams{Areas: allAreas()})
+	for _, w := range p.Warnings {
+		_, files, ok := strings.Cut(w, "left out, because they hold secrets: ")
+		for _, f := range strings.Split(files, ", ") {
+			if ok && f != "/etc/security/opasswd" && !strings.HasPrefix(f, "/etc/ssh/ssh_host_") {
+				m.t.Errorf("%s is left out on a fresh computer", f)
+			}
+		}
 	}
 	m.plantSecrets()
 	m.sh("root", "mkdir -p /home/alice/.config; printf '[x]\\n' > /home/alice/.config/kwinrc; ln -s /etc/shadow /home/alice/.config/kdeglobals; chown -R -h alice:alice /home/alice/.config")
@@ -113,7 +119,7 @@ func upkeepAreas(m *machine) {
 	m.saveAreas(archive.CreateParams{Areas: []string{"desktop"}})
 	m.gives("ls -A /var/lib/dast/backups | grep -c partial || true", "0")
 
-	_, p := m.planText(archive.DeleteID, archive.DeleteParams{Keep: 1})
+	_, p = m.planText(archive.DeleteID, archive.DeleteParams{Keep: 1})
 	if len(p.Changes) < 2 || p.Phrase == "" {
 		m.t.Errorf("%+v", p)
 	}

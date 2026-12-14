@@ -9,8 +9,9 @@ import (
 	"github.com/germanloera/dast/internal/logging"
 )
 
-// What follows a name: a value on the same line, or in YAML also below it.
-const value = `["']?\s*(?:=[ \t]*|:\s*)["']?[^\s"'#]`
+// What follows a name: a value on the same line, or in YAML also below it. What
+// a script asks another program for, $(...), is none.
+const value = `["']?\s*(?:=[ \t]*|:\s*)["']?(?:[^\s"'#$]|\$[^\s(])`
 
 // hidden finds contents that nobody should read by accident. It cannot know
 // every secret, so it is better to leave out one file too many.
@@ -18,7 +19,7 @@ var hidden = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:` + logging.SecretNames + `|credentials?)` + value),
 	regexp.MustCompile(`(?im)(?:^|[^a-z0-9])(?:pass|passcode|pwd)` + value),
 	// APT writes Password "x", and programs get --password x.
-	regexp.MustCompile(`(?i)` + logging.SecretNames + `[ \t]+["'][^"']`),
+	regexp.MustCompile(`(?i)` + logging.SecretNames + `[ \t]+["'][^"'$]`),
 	regexp.MustCompile(`(?i)\s["']?--?[\w-]*(?:` + logging.SecretNames + `|pass)["',\s]+[^\s"',]`),
 	regexp.MustCompile(`(?i)\b(?:requirepass|bindpw)["',\s]+[^\s"',]`),
 	// env = X_TOKEN,value of Hyprland

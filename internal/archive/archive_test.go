@@ -382,6 +382,8 @@ func TestHiddenInFiles(t *testing.T) {
 		{"compose", "/srv/a/compose.yaml", "      POSTGRES_PASSWORD_FILE: /run/secrets/db\nsecrets:\n  db:\n    file: ./db\n", false},
 		{"policies", "/etc/security/x.conf", "password_hash = abc", true},
 		{"policies", "/etc/security/x.conf", "HashedPassword=abc", true},
+		{"policies", "/etc/security/namespace.init", "passwd=$(getent passwd \"$user\")\nhomedir=$(echo \"$passwd\" | cut -f6 -d\":\")\n", false},
+		{"policies", "/etc/security/x.conf", "password=$x9", true},
 		{"policies", "/etc/pam.d/x", "auth required pam_ldap.so bindpw abc", true},
 		{"policies", "/etc/sudoers.d/90-cloud", "ana ALL=(ALL) NOPASSWD:ALL\n%x ALL=PASSWD: /bin/true\nDefaults passwd_tries=3\n", false},
 		{"policies", "/etc/pam.d/common-password", "password\t[success=1 default=ignore]\tpam_unix.so obscure use_authtok yescrypt\n", false},
