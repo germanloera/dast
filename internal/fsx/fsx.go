@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -20,7 +21,15 @@ import (
 
 // FS maps logical absolute paths such as /etc/fstab below Root. Root is "/"
 // on a real system and a fixture directory in tests.
-type FS struct{ root string }
+type FS struct {
+	root string
+	over *map[string][]byte // see With
+}
+
+// With returns a view for reading, in which some files have other contents, or
+// are missing if that is nil. Only ReadFile, ReadString and Glob know it; it
+// answers how programs would judge files that are not written yet.
+func (f FS) With(files map[string][]byte) FS { f.over = &files; return f }
 
 // New returns an FS rooted at dir.
 func New(dir string) FS { return FS{root: filepath.Clean(dir)} }
@@ -46,6 +55,14 @@ const MaxRead = 64 << 20
 
 // ReadFile reads a regular file of at most MaxRead bytes.
 func (f FS) ReadFile(p string) ([]byte, error) {
+	if f.over != nil {
+		if b, ok := (*f.over)[p]; ok {
+			if b == nil {
+				return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+			}
+			return slices.Clone(b), nil
+		}
+	}
 	// O_NONBLOCK keeps a FIFO from blocking the open.
 	h, err := os.OpenFile(f.Host(p), os.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -96,6 +113,14 @@ func (f FS) Glob(pattern string) []string {
 	m, _ := filepath.Glob(f.Host(pattern))
 	for i := range m {
 		m[i] = f.logical(m[i])
+	}
+	if f.over != nil {
+		for p, b := range *f.over {
+			m = slices.DeleteFunc(m, func(x string) bool { return x == p })
+			if ok, _ := filepath.Match(pattern, p); ok && b != nil {
+				m = append(m, p)
+			}
+		}
 	}
 	sort.Strings(m)
 	return m

@@ -1,6 +1,7 @@
 package fsx
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,5 +109,24 @@ func TestRemoveIsNotRecursive(t *testing.T) {
 	}
 	if err := f.Remove("/none/none"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWith(t *testing.T) {
+	f := New(t.TempDir())
+	for _, p := range []string{"/a.conf", "/b.conf"} {
+		if err := os.WriteFile(f.Host(p), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := f.With(map[string][]byte{"/a.conf": []byte("new"), "/b.conf": nil, "/c.conf": {}})
+	if v.ReadString("/a.conf") != "new" || f.ReadString("/a.conf") != "old" {
+		t.Error("wrong contents")
+	}
+	if _, err := v.ReadFile("/b.conf"); !errors.Is(err, os.ErrNotExist) {
+		t.Error(err)
+	}
+	if got := strings.Join(v.Glob("/*.conf"), " "); got != "/a.conf /c.conf" {
+		t.Error(got)
 	}
 }

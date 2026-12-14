@@ -91,6 +91,21 @@ chown alice /etc/cockpit/cockpit.conf; rm /etc/dconf/db/local.d/00-x; echo x > /
 	m.timeout()
 	m.gives("ls /etc/ssh/sshd_config.d/10-port.conf 2>/dev/null || true; ss -Hltn 'sport = :2200'; ss -Hltn 'sport = :22' | grep -q . && echo 22", "22")
 
+	// A firewall that keeps SSH out, or is off: the plan says it.
+	m.sh("root", "ufw delete allow 22/tcp")
+	shut := m.saveAreas(archive.CreateParams{Areas: []string{"firewall"}})
+	m.sh("root", "ufw allow 22/tcp; cp /etc/ufw/ufw.conf /root/; sed -i s/ENABLED=yes/ENABLED=no/ /etc/ufw/ufw.conf")
+	off := m.saveAreas(archive.CreateParams{Areas: []string{"firewall"}})
+	m.sh("root", "cp /root/ufw.conf /etc/ufw/")
+	text, _ := m.planText(archive.RestoreID, archive.RestoreParams{ID: shut, Area: "firewall"})
+	m.contains(text, "AFTER THIS NOBODY CAN LOG IN OVER SSH ON PORT 22")
+	text, _ = m.planText(archive.RestoreID, archive.RestoreParams{ID: off, Area: "firewall"})
+	m.contains(text, "the files from the backup switch it off")
+	m.want(archive.RestoreID, archive.RestoreParams{ID: shut, Area: "firewall"}, operation.Done)
+	m.timeout()
+	text, _ = m.planText(archive.RestoreID, archive.RestoreParams{ID: far, Area: "ssh"})
+	m.contains(text, "ON PORT 2200")
+
 	// A user who puts a link in the way reaches nothing.
 	m.sh("root", "echo other > /home/alice/.config/kwinrc; mkdir /etc/victim; echo precious > /etc/victim/kwinrc")
 	r, resp := m.plan(archive.RestoreID, archive.RestoreParams{ID: id, Area: "sessions"})

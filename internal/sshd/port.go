@@ -347,6 +347,28 @@ func activate(ctx context.Context, env *operation.Env, p PortParams) error {
 	return errors.Join(errs...)
 }
 
+func asks(ctx context.Context, env *operation.Env, what, unit string) bool {
+	if !env.FS.Exists("/run/systemd/system") {
+		return false
+	}
+	_, err := env.Run.Run(ctx, execx.Cmd{Name: "systemctl", Args: []string{what, "--quiet", unit}})
+	return err == nil
+}
+
+// InUse tells whether the server runs, or will at the next start.
+func InUse(ctx context.Context, env *operation.Env) bool {
+	if !env.FS.Exists("/run/systemd/system") {
+		s, err := server(ctx, env)
+		return err != nil || s.unit.Running()
+	}
+	for _, u := range []string{"ssh.socket", "ssh.service"} {
+		if asks(ctx, env, "is-active", u) || asks(ctx, env, "is-enabled", u) {
+			return true
+		}
+	}
+	return false
+}
+
 // Reload makes the server use files that came from a backup, and waits until
 // it answers. A server that was switched off stays off.
 func Reload(ctx context.Context, env *operation.Env) error {
@@ -357,13 +379,7 @@ func Reload(ctx context.Context, env *operation.Env) error {
 	if err != nil {
 		return err
 	}
-	on := func(unit string) bool {
-		if !env.FS.Exists("/run/systemd/system") {
-			return false
-		}
-		_, err := env.Run.Run(ctx, execx.Cmd{Name: "systemctl", Args: []string{"is-enabled", "--quiet", unit}})
-		return err == nil
-	}
+	on := func(unit string) bool { return asks(ctx, env, "is-enabled", unit) }
 	// A step before may have failed halfway, so what should run counts too.
 	socket := s.socket || on("ssh.socket")
 	if !socket && !s.unit.Running() && !on("ssh.service") {

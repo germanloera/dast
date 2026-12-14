@@ -218,6 +218,18 @@ func (v View) Public(port int, proto string) string {
 	return strings.Join(some, ", ")
 }
 
+// Closed tells whether really nobody reaches a port. A rule that DAST does not
+// understand completely, such as one for a single link, may let somebody in.
+func (v View) Closed(port int, proto string) bool {
+	return v.Public(port, proto) == "nobody" && !slices.ContainsFunc(v.Rules, func(r Rule) bool {
+		if r.Special == "" || r.Action == Deny || r.Action == "" {
+			return false
+		}
+		r.From, r.Family = "", ""
+		return r.covers(netip.MustParseAddr("203.0.113.77"), port, proto)
+	})
+}
+
 // System is where the firewall is read.
 type System struct {
 	FS  fsx.FS

@@ -56,6 +56,9 @@ type restore struct {
 	made    map[string]uint64 // home directories of this run, by inode
 	did     []step            // in directories of users
 	did2    []definition
+
+	before door
+	named  []int // ports that the plan calls closed
 }
 
 func (*restore) ID() string             { return RestoreID }
@@ -180,6 +183,9 @@ func (r *restore) Plan(ctx context.Context, env *operation.Env) (p operation.Pla
 	if len(r.new) > 0 {
 		p.Undo = "the account files return, and the new home directories are removed"
 	}
+	if err := r.foresee(ctx, env, &p); err != nil {
+		return p, err
+	}
 	if u.trial {
 		operation.ReturnByItself(env, &p)
 	}
@@ -287,6 +293,9 @@ func (r *restore) Verify(ctx context.Context, env *operation.Env) error {
 		if _, err := env.FS.Lstat(g); !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%s is still there", g)
 		}
+	}
+	if err := r.reachable(ctx, env); err != nil {
+		return err
 	}
 	return r.check(ctx, env)
 }
