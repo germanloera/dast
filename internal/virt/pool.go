@@ -1199,7 +1199,7 @@ func (c client) free(ctx context.Context, p string, except Machine) error {
 	if err := c.foundation(ctx, p); err != nil {
 		return err
 	}
-	if l := openBy(c.env.FS, p); len(l) > 0 && !except.Active() {
+	if l := openBy(c.env.FS, p); len(l) > 0 && (except.UUID == "" || !except.Active()) {
 		return fmt.Errorf("%s is open in %s", p, strings.Join(l, ", "))
 	}
 	if st, err := c.env.FS.Stat(p); err == nil && st.Mode()&fs.ModeDevice != 0 {

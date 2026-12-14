@@ -358,6 +358,10 @@ func TestDeleteChecks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	open("/p/free.qcow2")
+	if _, err := plans(env, VolumeID, VolumeParams{Action: Remove, Pool: pool1, Name: "free.qcow2"}); err == nil || !strings.Contains(err.Error(), "open in qemu-nbd") {
+		t.Errorf("open disk without a machine: %v", err)
+	}
 	open("/p/old.qcow2")
 	if _, err := plans(env, DiskID, DiskChange{UUID: labOld, Action: Move, Target: "vda", Disk: DiskParams{Pool: "images", Name: "x.qcow2", Format: "qcow2"}}); err == nil || !strings.Contains(err.Error(), "open in qemu-nbd") {
 		t.Errorf("move of an open disk: %v", err)
