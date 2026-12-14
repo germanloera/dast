@@ -2,6 +2,7 @@ package docker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -626,12 +627,15 @@ var (
 	renamedRE = regexp.MustCompile(`^[0-9a-f]{12}_`)
 )
 
+// parseSteps sorts by object. Compose works on several at the same time, and
+// a plan must not depend on which line came first.
 func parseSteps(s string) (out []step) {
 	for _, l := range strings.Split(s, "\n") {
 		if m := stepRE.FindStringSubmatch(strings.TrimSpace(Plain(l))); m != nil {
 			out = append(out, step{m[1], renamedRE.ReplaceAllString(m[2], ""), strings.TrimSpace(m[3])})
 		}
 	}
+	slices.SortStableFunc(out, func(a, b step) int { return cmp.Or(strings.Compare(a.kind, b.kind), strings.Compare(a.name, b.name)) })
 	return
 }
 
