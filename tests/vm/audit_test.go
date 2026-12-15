@@ -165,7 +165,7 @@ ufw allow 22/tcp; ufw allow 2222/tcp; ufw --force enable`)
 // missing.
 func upkeepWithoutSystemd(m *machine) {
 	if !m.debian() {
-		return // Ubuntu has no other init system
+		m.t.Skip("Ubuntu offers no other init system to try")
 	}
 	m.sysvinit()
 	m.networks()
